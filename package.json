@@ -1,0 +1,26 @@
+{
+  "name": "mcp-unit-test",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "inspect": "npx --yes @modelcontextprotocol/inspector --cli node --import tsx src/index.ts --method tools/list",
+    "call": "npx --yes @modelcontextprotocol/inspector --cli node --import tsx src/index.ts --method tools/call --tool-name ping",
+    "test": "node --import tsx --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.0.0",
+    "cross-spawn": "^7.0.6",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.2",
+    "tsx": "^4.0.0",
+    "typescript": "^5.9.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

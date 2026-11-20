@@ -1,0 +1,844 @@
+{
+  "catalogVersion": "0.1.0",
+  "schemaVersion": 1,
+  "description": "Standard unit-test cases the server checks coverage reports against. Server-internal data; the AI only receives a filtered, read-only view.",
+  "matching": {
+    "appliesTo": "Any-of. An entry applies if the target has at least one of the listed tags. The value \"any\" applies to every target and is never reported as a tag.",
+    "alsoRequires": "Optional, all-of. If present, every listed tag must also be on the target for the entry to apply.",
+    "minCount": "Minimum number of distinct tests expected for this standard. To mark it covered, cite at least this many discovered existing tests; otherwise report the shortfall as a gap for proposed tests.",
+    "visibleToAI": [
+      "id",
+      "category",
+      "description",
+      "minCount"
+    ],
+    "internalOnly": [
+      "appliesTo",
+      "alsoRequires",
+      "ideas"
+    ],
+    "tagVocabulary": "The AI must report tags from the vocabulary below. Unknown tags are rejected with the list of valid ones."
+  },
+  "categories": [
+    {
+      "id": "happy-path",
+      "description": "Valid use behaves as specified, including every requirement and every branch of the logic."
+    },
+    {
+      "id": "boundary",
+      "description": "Behavior at and around the edges of valid input: limits, sizes, formats, and special values."
+    },
+    {
+      "id": "invalid-input",
+      "description": "Input that is missing, malformed, out of range, or contradictory is rejected or handled as specified."
+    },
+    {
+      "id": "error-handling",
+      "description": "Documented failures are raised correctly, and the code stays consistent and usable afterwards."
+    },
+    {
+      "id": "async",
+      "description": "Behavior of asynchronous results and event sequences: success, failure, stalls, overlap, and ordering."
+    },
+    {
+      "id": "side-effects",
+      "description": "Interaction with external dependencies and hidden inputs (database, network, file system, clock, randomness)."
+    },
+    {
+      "id": "state",
+      "description": "Behavior that depends on or changes state across calls, instances, and copies."
+    },
+    {
+      "id": "regression",
+      "description": "Protection for fixed defects and for behavior that must not change."
+    }
+  ],
+  "tags": [
+    {
+      "id": "number",
+      "meaning": "Numeric parameters or results (counts, amounts, percentages, indexes).",
+      "useWhen": "The target accepts or returns numbers."
+    },
+    {
+      "id": "floating-point",
+      "meaning": "Fractional numbers where rounding or precision matters.",
+      "useWhen": "The target does arithmetic on decimals or fractions."
+    },
+    {
+      "id": "string",
+      "meaning": "Text parameters.",
+      "useWhen": "The target accepts text."
+    },
+    {
+      "id": "parsing",
+      "meaning": "Text or data converted into a structured value, or validated against a format (dates, numbers, emails, codes).",
+      "useWhen": "The target interprets formatted input."
+    },
+    {
+      "id": "collection",
+      "meaning": "Lists, sets, maps, or other iterables as input or output.",
+      "useWhen": "The target accepts or returns multiple items."
+    },
+    {
+      "id": "object",
+      "meaning": "Structured inputs such as models, records, or data-transfer objects.",
+      "useWhen": "The target accepts a composite value with several fields."
+    },
+    {
+      "id": "optional-param",
+      "meaning": "Optional, named-optional, or defaulted parameters.",
+      "useWhen": "Callers may leave some parameters out."
+    },
+    {
+      "id": "nullable",
+      "meaning": "Parameters or results that may be null or missing.",
+      "useWhen": "The target's signature allows null or absent values."
+    },
+    {
+      "id": "branching",
+      "meaning": "Conditional logic with different outcomes (if/else, switch, enum-driven behavior).",
+      "useWhen": "The target behaves differently depending on a condition or option."
+    },
+    {
+      "id": "ordering",
+      "meaning": "Sorting or ordering of results.",
+      "useWhen": "The target sorts, ranks, or guarantees an order."
+    },
+    {
+      "id": "throws",
+      "meaning": "Code that raises errors or returns failures for invalid or impossible situations.",
+      "useWhen": "The target has documented or intended failure paths."
+    },
+    {
+      "id": "async",
+      "meaning": "Results delivered later (futures, promises, awaited calls).",
+      "useWhen": "The target is asynchronous."
+    },
+    {
+      "id": "stream",
+      "meaning": "A sequence of events over time (streams, observable sequences).",
+      "useWhen": "The target emits or consumes multiple events."
+    },
+    {
+      "id": "io",
+      "meaning": "Touches something outside the code: database, network, file system, platform services, or any injected dependency.",
+      "useWhen": "The target talks to a collaborator that tests must fake."
+    },
+    {
+      "id": "stateful",
+      "meaning": "Keeps or changes state between calls.",
+      "useWhen": "Behavior depends on what happened earlier."
+    },
+    {
+      "id": "time",
+      "meaning": "Depends on the current time, dates, durations, or timers.",
+      "useWhen": "The target reads a clock or does date arithmetic."
+    },
+    {
+      "id": "random",
+      "meaning": "Depends on randomness or generated identifiers.",
+      "useWhen": "The target produces values that are not fixed by its input."
+    },
+    {
+      "id": "serialization",
+      "meaning": "Converts a value to or from another format such as JSON.",
+      "useWhen": "The target has toJson/fromJson-style conversions."
+    },
+    {
+      "id": "value-object",
+      "meaning": "Value semantics: equality, hashing, copying, or immutability.",
+      "useWhen": "The target is a data type compared by value or copied with changes."
+    },
+    {
+      "id": "bug-fix",
+      "meaning": "The task fixes a reported defect.",
+      "useWhen": "The requirement describes something that currently behaves wrongly."
+    },
+    {
+      "id": "behavior-change",
+      "meaning": "The task intentionally changes existing behavior.",
+      "useWhen": "The requirement alters something that already works in a defined way."
+    }
+  ],
+  "entries": [
+    {
+      "id": "happy-typical",
+      "category": "happy-path",
+      "appliesTo": [
+        "any"
+      ],
+      "minCount": 1,
+      "description": "A typical valid input produces the expected result.",
+      "ideas": [
+        "Use a representative input taken from the requirement.",
+        "Assert the value and its type, not just that nothing failed."
+      ]
+    },
+    {
+      "id": "happy-requirement-traceability",
+      "category": "happy-path",
+      "appliesTo": [
+        "any"
+      ],
+      "minCount": 1,
+      "description": "Every stated requirement or acceptance criterion has at least one test that would fail without it.",
+      "ideas": [
+        "List the requirements and point each one at a test.",
+        "A requirement with no test that could fail is not covered."
+      ]
+    },
+    {
+      "id": "happy-each-branch",
+      "category": "happy-path",
+      "appliesTo": [
+        "branching"
+      ],
+      "minCount": 2,
+      "description": "Every outcome of the conditional logic is exercised.",
+      "ideas": [
+        "One test per if/else outcome, switch case, or enum value.",
+        "Include the default or fallback branch."
+      ]
+    },
+    {
+      "id": "happy-optional-params",
+      "category": "happy-path",
+      "appliesTo": [
+        "optional-param"
+      ],
+      "minCount": 2,
+      "description": "Behavior is correct with optional parameters omitted and with them provided.",
+      "ideas": [
+        "Call with defaults only.",
+        "Call with every optional parameter set.",
+        "Check that the default value is what the requirement says."
+      ]
+    },
+    {
+      "id": "happy-result-structure",
+      "category": "happy-path",
+      "appliesTo": [
+        "object",
+        "collection"
+      ],
+      "minCount": 1,
+      "description": "The result has the expected structure and content.",
+      "ideas": [
+        "Assert every field of a returned object.",
+        "Assert the exact items of a returned collection, not only its length."
+      ]
+    },
+    {
+      "id": "happy-ordering",
+      "category": "happy-path",
+      "appliesTo": [
+        "ordering"
+      ],
+      "minCount": 2,
+      "description": "Results come back in the specified order.",
+      "ideas": [
+        "Ascending and descending, if both are supported.",
+        "Check the full sequence, not only the first element."
+      ]
+    },
+    {
+      "id": "happy-serialization-round-trip",
+      "category": "happy-path",
+      "appliesTo": [
+        "serialization"
+      ],
+      "minCount": 1,
+      "description": "Converting a value to another format and back gives an equal value.",
+      "ideas": [
+        "Round-trip a fully populated value.",
+        "Round-trip a value with optional fields empty."
+      ]
+    },
+    {
+      "id": "happy-serialization-known-format",
+      "category": "happy-path",
+      "appliesTo": [
+        "serialization"
+      ],
+      "minCount": 1,
+      "description": "A known value converts to exactly the expected output format.",
+      "ideas": [
+        "Compare against a hand-written expected document.",
+        "Check field names and value formats."
+      ]
+    },
+    {
+      "id": "happy-value-equality",
+      "category": "happy-path",
+      "appliesTo": [
+        "value-object"
+      ],
+      "minCount": 2,
+      "description": "Equal values compare equal and hash the same; different values do not.",
+      "ideas": [
+        "Two separately built equal values.",
+        "Values that differ in exactly one field, one test per field if practical."
+      ]
+    },
+    {
+      "id": "boundary-numeric-limits",
+      "category": "boundary",
+      "appliesTo": [
+        "number"
+      ],
+      "minCount": 3,
+      "description": "Numeric limits are handled exactly at, just inside, and just outside the allowed range.",
+      "ideas": [
+        "Zero.",
+        "The smallest and largest allowed values.",
+        "One step below the minimum and one step above the maximum."
+      ]
+    },
+    {
+      "id": "boundary-numeric-sign",
+      "category": "boundary",
+      "appliesTo": [
+        "number"
+      ],
+      "minCount": 1,
+      "description": "Negative and positive values behave as specified.",
+      "ideas": [
+        "A negative value where it is allowed, or rejected.",
+        "Zero versus the smallest positive value."
+      ]
+    },
+    {
+      "id": "boundary-numeric-precision",
+      "category": "boundary",
+      "appliesTo": [
+        "floating-point"
+      ],
+      "minCount": 2,
+      "description": "Rounding and precision follow the requirement.",
+      "ideas": [
+        "A value that lands exactly on a rounding threshold.",
+        "Very small and very large magnitudes.",
+        "Results that would differ by floating-point error."
+      ]
+    },
+    {
+      "id": "boundary-collection-size",
+      "category": "boundary",
+      "appliesTo": [
+        "collection"
+      ],
+      "minCount": 3,
+      "description": "Collections of different sizes are handled: empty, single item, and many items.",
+      "ideas": [
+        "Empty collection.",
+        "Exactly one item.",
+        "A large collection, or one at the maximum allowed size."
+      ]
+    },
+    {
+      "id": "boundary-collection-content",
+      "category": "boundary",
+      "appliesTo": [
+        "collection"
+      ],
+      "minCount": 1,
+      "description": "Unusual contents are handled.",
+      "ideas": [
+        "Duplicate items.",
+        "Items that are empty or unusual values, if allowed."
+      ]
+    },
+    {
+      "id": "boundary-string-empty-and-length",
+      "category": "boundary",
+      "appliesTo": [
+        "string"
+      ],
+      "minCount": 3,
+      "description": "Text of different lengths is handled: empty, whitespace only, and very long.",
+      "ideas": [
+        "Empty string.",
+        "Only spaces or tabs.",
+        "A string far longer than normal, or at the maximum allowed length."
+      ]
+    },
+    {
+      "id": "boundary-string-characters",
+      "category": "boundary",
+      "appliesTo": [
+        "string"
+      ],
+      "minCount": 2,
+      "description": "Unusual characters are handled.",
+      "ideas": [
+        "Accented letters, emoji, or other multi-byte characters.",
+        "Line breaks and special characters.",
+        "Mixed upper and lower case."
+      ]
+    },
+    {
+      "id": "boundary-date-time-edges",
+      "category": "boundary",
+      "appliesTo": [
+        "time"
+      ],
+      "minCount": 2,
+      "description": "Dates and times at awkward edges behave correctly.",
+      "ideas": [
+        "Start of day, end of day, month end, year end, leap day.",
+        "Daylight saving or time zone changes.",
+        "Start equal to end, or end before start."
+      ]
+    },
+    {
+      "id": "boundary-parsing-formats",
+      "category": "boundary",
+      "appliesTo": [
+        "parsing"
+      ],
+      "minCount": 3,
+      "description": "Valid formats at their extremes and near-valid formats are handled.",
+      "ideas": [
+        "The shortest and longest valid forms.",
+        "Valid input with extra spaces around it.",
+        "Input that is one character away from valid."
+      ]
+    },
+    {
+      "id": "boundary-ordering-ties",
+      "category": "boundary",
+      "appliesTo": [
+        "ordering"
+      ],
+      "minCount": 1,
+      "description": "Ties and already-ordered input are handled.",
+      "ideas": [
+        "Items with equal sort keys, checking whether original order is kept.",
+        "Input that is already sorted, and input in reverse order."
+      ]
+    },
+    {
+      "id": "boundary-serialization-missing-fields",
+      "category": "boundary",
+      "appliesTo": [
+        "serialization"
+      ],
+      "minCount": 2,
+      "description": "Incomplete or extended data is handled as specified.",
+      "ideas": [
+        "A document with an optional field missing.",
+        "A document with an unknown extra field.",
+        "A field present with a null value."
+      ]
+    },
+    {
+      "id": "invalid-null-handling",
+      "category": "invalid-input",
+      "appliesTo": [
+        "nullable"
+      ],
+      "minCount": 1,
+      "description": "Null or missing values are rejected or handled as specified.",
+      "ideas": [
+        "Pass null or nothing for each input that allows it.",
+        "Check the documented fallback or error."
+      ]
+    },
+    {
+      "id": "invalid-malformed-input",
+      "category": "invalid-input",
+      "appliesTo": [
+        "string",
+        "object",
+        "parsing"
+      ],
+      "minCount": 1,
+      "description": "Malformed or wrongly structured input is rejected or handled as specified.",
+      "ideas": [
+        "Text that does not match the expected format.",
+        "An object with a required field missing or of the wrong kind."
+      ]
+    },
+    {
+      "id": "invalid-out-of-range",
+      "category": "invalid-input",
+      "appliesTo": [
+        "number"
+      ],
+      "minCount": 1,
+      "description": "Values clearly outside the allowed range are rejected or handled as specified.",
+      "ideas": [
+        "A value far above the maximum.",
+        "A value far below the minimum, or an impossible value."
+      ]
+    },
+    {
+      "id": "invalid-inconsistent-combination",
+      "category": "invalid-input",
+      "appliesTo": [
+        "object",
+        "optional-param"
+      ],
+      "minCount": 1,
+      "description": "Contradictory combinations of input are rejected or handled as specified.",
+      "ideas": [
+        "A start that comes after its end.",
+        "Two options that cannot be used together."
+      ]
+    },
+    {
+      "id": "invalid-unknown-option",
+      "category": "invalid-input",
+      "appliesTo": [
+        "branching"
+      ],
+      "minCount": 1,
+      "description": "An unknown option or an unhandled case is dealt with as specified.",
+      "ideas": [
+        "A value outside the known set of options.",
+        "The default branch of a switch."
+      ]
+    },
+    {
+      "id": "invalid-serialized-data",
+      "category": "invalid-input",
+      "appliesTo": [
+        "serialization"
+      ],
+      "minCount": 1,
+      "description": "Damaged or wrongly typed serialized data is rejected or handled as specified.",
+      "ideas": [
+        "Syntactically broken data.",
+        "A field with the wrong type, such as text where a number is expected."
+      ]
+    },
+    {
+      "id": "error-documented-errors",
+      "category": "error-handling",
+      "appliesTo": [
+        "throws"
+      ],
+      "minCount": 1,
+      "description": "Each documented or intended failure is raised with the right kind of error and message.",
+      "ideas": [
+        "One test per distinct failure path.",
+        "Assert the error type and the important part of its message or code."
+      ]
+    },
+    {
+      "id": "error-state-unchanged",
+      "category": "error-handling",
+      "appliesTo": [
+        "throws"
+      ],
+      "alsoRequires": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "After a failure, state is left consistent and unchanged.",
+      "ideas": [
+        "Trigger a failure part-way through an operation.",
+        "Check that nothing was half-applied."
+      ]
+    },
+    {
+      "id": "error-recovers-after-failure",
+      "category": "error-handling",
+      "appliesTo": [
+        "throws"
+      ],
+      "alsoRequires": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "The code still works normally after a failure.",
+      "ideas": [
+        "Make a failing call, then a valid call, and check the valid one succeeds."
+      ]
+    },
+    {
+      "id": "async-completes-with-value",
+      "category": "async",
+      "appliesTo": [
+        "async"
+      ],
+      "minCount": 1,
+      "description": "The asynchronous call completes with the expected value.",
+      "ideas": [
+        "Await the result and assert it.",
+        "Check that nothing is returned before the work is done."
+      ]
+    },
+    {
+      "id": "async-failure-propagates",
+      "category": "async",
+      "appliesTo": [
+        "async"
+      ],
+      "minCount": 1,
+      "description": "A failure inside the asynchronous work reaches the caller.",
+      "ideas": [
+        "Make the underlying work fail and assert the caller sees the error."
+      ]
+    },
+    {
+      "id": "async-timeout-or-stall",
+      "category": "async",
+      "appliesTo": [
+        "async"
+      ],
+      "alsoRequires": [
+        "io"
+      ],
+      "minCount": 1,
+      "description": "A dependency that never answers or answers slowly is handled as specified.",
+      "ideas": [
+        "Fake a dependency that never completes and check the timeout or fallback."
+      ]
+    },
+    {
+      "id": "async-overlapping-calls",
+      "category": "async",
+      "appliesTo": [
+        "async"
+      ],
+      "alsoRequires": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "Overlapping calls do not corrupt shared state.",
+      "ideas": [
+        "Start two calls before the first finishes and check the final state."
+      ]
+    },
+    {
+      "id": "stream-emission-sequence",
+      "category": "async",
+      "appliesTo": [
+        "stream"
+      ],
+      "minCount": 3,
+      "description": "The stream emits the expected sequence in order, including the empty and single-event cases.",
+      "ideas": [
+        "No events then completion.",
+        "Exactly one event.",
+        "Several events in the expected order."
+      ]
+    },
+    {
+      "id": "stream-error-and-cancel",
+      "category": "async",
+      "appliesTo": [
+        "stream"
+      ],
+      "minCount": 2,
+      "description": "Errors, cancellation, and completion of the stream are handled.",
+      "ideas": [
+        "An error event in the middle of the sequence.",
+        "Cancelling the subscription and checking that cleanup happens."
+      ]
+    },
+    {
+      "id": "side-dependency-failure",
+      "category": "side-effects",
+      "appliesTo": [
+        "io"
+      ],
+      "minCount": 1,
+      "description": "A failing dependency is handled as specified.",
+      "ideas": [
+        "Fake the database, network, or file system failing.",
+        "Check the error, fallback, or retry the requirement describes."
+      ]
+    },
+    {
+      "id": "side-dependency-unusual-response",
+      "category": "side-effects",
+      "appliesTo": [
+        "io"
+      ],
+      "minCount": 2,
+      "description": "Empty, partial, or unexpected responses from a dependency are handled.",
+      "ideas": [
+        "An empty result.",
+        "A response with a missing or extra field."
+      ]
+    },
+    {
+      "id": "side-dependency-interaction",
+      "category": "side-effects",
+      "appliesTo": [
+        "io"
+      ],
+      "minCount": 1,
+      "description": "The dependency is called with the right inputs and the right number of times.",
+      "ideas": [
+        "Verify the observable call, such as what was saved or sent.",
+        "Prefer asserting outcomes over internal call details where possible."
+      ]
+    },
+    {
+      "id": "side-no-effects-on-invalid-input",
+      "category": "side-effects",
+      "appliesTo": [
+        "io"
+      ],
+      "minCount": 1,
+      "description": "Invalid input causes no calls to, or changes in, the dependency.",
+      "ideas": [
+        "Pass invalid input and check that nothing was written or sent."
+      ]
+    },
+    {
+      "id": "side-resource-cleanup",
+      "category": "side-effects",
+      "appliesTo": [
+        "io"
+      ],
+      "minCount": 1,
+      "description": "Resources are released after use, including after an error.",
+      "ideas": [
+        "Check that files, connections, timers, or subscriptions are closed on success and on failure."
+      ]
+    },
+    {
+      "id": "side-controlled-clock",
+      "category": "side-effects",
+      "appliesTo": [
+        "time"
+      ],
+      "minCount": 1,
+      "description": "Time-dependent behavior is tested with a controlled clock, not the real one.",
+      "ideas": [
+        "Fix the current time and assert the outcome.",
+        "Move the clock across a threshold and assert the change."
+      ]
+    },
+    {
+      "id": "side-controlled-randomness",
+      "category": "side-effects",
+      "appliesTo": [
+        "random"
+      ],
+      "minCount": 1,
+      "description": "Randomness is controlled so results are repeatable, or checked by properties.",
+      "ideas": [
+        "Use a fixed seed or an injected generator.",
+        "If values vary, assert what must always hold."
+      ]
+    },
+    {
+      "id": "state-initial",
+      "category": "state",
+      "appliesTo": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "The initial state right after creation is correct.",
+      "ideas": [
+        "Create a new instance and assert its defaults."
+      ]
+    },
+    {
+      "id": "state-sequence-transitions",
+      "category": "state",
+      "appliesTo": [
+        "stateful"
+      ],
+      "minCount": 2,
+      "description": "Valid sequences of operations move through the states as specified.",
+      "ideas": [
+        "One test per allowed transition.",
+        "A longer sequence that visits several states."
+      ]
+    },
+    {
+      "id": "state-invalid-transition",
+      "category": "state",
+      "appliesTo": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "An operation that is not allowed in the current state is rejected.",
+      "ideas": [
+        "Call an operation too early, too late, or twice."
+      ]
+    },
+    {
+      "id": "state-repeat-call",
+      "category": "state",
+      "appliesTo": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "Repeating a call gives consistent results, or the specified change.",
+      "ideas": [
+        "Call twice with the same input.",
+        "Check idempotency where the requirement says so."
+      ]
+    },
+    {
+      "id": "state-instance-isolation",
+      "category": "state",
+      "appliesTo": [
+        "stateful"
+      ],
+      "minCount": 1,
+      "description": "Separate instances do not share state, and reset or disposal works.",
+      "ideas": [
+        "Change one instance and check another is unaffected."
+      ]
+    },
+    {
+      "id": "state-copy-does-not-mutate",
+      "category": "state",
+      "appliesTo": [
+        "value-object"
+      ],
+      "minCount": 1,
+      "description": "Copying or modifying a value leaves the original unchanged.",
+      "ideas": [
+        "Make a modified copy and assert the original still has its old values."
+      ]
+    },
+    {
+      "id": "regression-reproduces-defect",
+      "category": "regression",
+      "appliesTo": [
+        "bug-fix"
+      ],
+      "minCount": 1,
+      "description": "A test reproduces the reported defect with the exact input that triggers it.",
+      "ideas": [
+        "It must fail before the fix and pass after.",
+        "Use the real triggering input from the report."
+      ]
+    },
+    {
+      "id": "regression-neighboring-cases",
+      "category": "regression",
+      "appliesTo": [
+        "bug-fix"
+      ],
+      "minCount": 1,
+      "description": "Cases next to the defect are covered so a partial fix is caught.",
+      "ideas": [
+        "Inputs close to the failing one.",
+        "Other paths that share the same root cause."
+      ]
+    },
+    {
+      "id": "regression-unchanged-behavior",
+      "category": "regression",
+      "appliesTo": [
+        "behavior-change"
+      ],
+      "minCount": 1,
+      "description": "Behavior that must not change is pinned by a test.",
+      "ideas": [
+        "Identify what stays the same around the change.",
+        "Cite an existing test if one already pins it."
+      ]
+    }
+  ]
+}

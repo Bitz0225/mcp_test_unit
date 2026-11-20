@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+test_sessions/
+*.log
+.env
+.env.*
+.claude/settings.local.json
+fixtures/**/.dart_tool/
+fixtures/**/build/
