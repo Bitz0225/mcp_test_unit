@@ -16,6 +16,7 @@ import { registerWriteTestFileTool } from './tools/writeTestFile.js';
 import { registerVerifyRedTool } from './tools/verifyRed.js';
 import { registerVerifyGreenTool } from './tools/verifyGreen.js';
 import { registerVerifyRefactorTool } from './tools/verifyRefactor.js';
+import { registerGuidancePrompt } from './guidancePrompt.js';
 
 void serveStdio(() => {
   const server = new McpServer({ name: 'mcp-unit-test', version: '1.0.0' });
@@ -45,6 +46,7 @@ void serveStdio(() => {
   registerVerifyRedTool(server, projectRoot);
   registerVerifyGreenTool(server, projectRoot);
   registerVerifyRefactorTool(server, projectRoot);
+  registerGuidancePrompt(server);
 
   return server;
 });
