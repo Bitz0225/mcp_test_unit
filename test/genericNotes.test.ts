@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -38,6 +38,40 @@ test('error responses in a Generic session carry the reduced-guarantees note (CL
       assert.match(body.error, /only allowed in/, name);
       assert.match(body.note, /^Reduced guarantees:/, name);
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('approve_plan correction bodies carry the note in a Generic session', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mcp-generic-corrections-'));
+  try {
+    await mkdir(join(root, 'test'));
+    const { identifier } = await createSession(root, { title: 'Value', requirements: 'Return one.', targetPath: 'lib/value.cjs' });
+    const server = new McpServer({ name: 'corrections-test', version: '1.0.0' });
+    registerApprovePlanTool(server, root);
+    const approve = async () => JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, approves())).content[0]!.text);
+
+    // Initial plan: an amendment-sourced behavior is not allowed before approval.
+    const session = await loadSession(root, identifier);
+    session.state.phase = 'approval';
+    session.state.configuration = { status: 'resolved', guarantees: 'reduced', testDirectory: 'test', testFileSuffix: '.test.cjs' };
+    session.state.coverageReport = { standards: [], requirementTests: [], impact: [] };
+    session.state.draftPlan = [{ kind: 'add', filePath: 'test/a.test.cjs', source: { type: 'amendment', requirementReference: 'R1' }, test: { name: 'a', input: 'i', expectedOutcome: 'o' } }];
+    await saveSession(root, identifier, session);
+    const initial = await approve();
+    assert.match(initial.error, /does not satisfy the accepted coverage report/);
+    assert.match(initial.note, /^Reduced guarantees:/);
+
+    // Amendment: Generic mode cannot approve a Path B repair.
+    const amending = await loadSession(root, identifier);
+    amending.state.draftPlan = [];
+    amending.state.planLocked = true;
+    amending.state.amendment = { returnPhase: 'ready', proposed: [{ kind: 'repair', filePath: 'test/a.test.cjs', source: { type: 'amendment', requirementReference: 'R1' }, test: { name: 'a' }, reason: 'Obsolete.' }], impactEvidence: [] };
+    await saveSession(root, identifier, amending);
+    const amendment = await approve();
+    assert.match(amendment.error, /amendment needs corrections/);
+    assert.match(amendment.note, /^Reduced guarantees:/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

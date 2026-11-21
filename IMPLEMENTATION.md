@@ -110,7 +110,7 @@ Each step is one reviewable change. After each step: `npm run typecheck`, then `
    - Imports run one way only (`amendPlan` imports from `plan`), so there's no cycle.
 5. ✅ **Split `cycle.ts`.** Done 2026-11-21: 69/69 tests pass and typecheck is clean. It was 315 lines, so the split condition was met.
    - Functions moved unchanged into one module per tool. Only the imports changed, in the tools, the tests and both Flutter demos.
-   - Known duplication left as-is for now: the impact-check and blocked-response block shared by `green.ts` and `refactor.ts`.
+   - ✅ 2026-11-22: the impact check and the blocked-response fields shared by `green.ts` and `refactor.ts` now live in `impactCheck` and `notAdvanced` in `cycle/shared.ts`.
 6. ✅ **Tests to TS, demos to `scripts/`.** Done 2026-11-21: 69/69 tests pass, and `tsc --noEmit --noUnusedLocals` is clean over `src` and `test`. `package.json` needed no change, because Node's test runner finds `*.test.ts` itself.
    - In `src`, the domain functions' `Promise<object>` return types are now inferred, so tests and tools see real result types.
    - Test fixtures now build complete, typed values (for example, full `TestRunResult`s in `testProtection.test.ts`).
@@ -145,13 +145,20 @@ Do not touch during the refactor:
 3. Remove `ping` (decided: keep it through Milestone 10 only).
 4. Stop: Milestone 11 and §11 are backlog.
 
+## 7. Optional cleanup (2026-11-22)
+
+- ✅ Removed the duplicated impact block in `green.ts` and `refactor.ts` (see step 5).
+- ✅ Regression test for the symlinked-root `realpath` fix in `test/testRunner.test.ts`. It uses a fake `dart` on `PATH` and a junction, and fails without the fix.
+- ✅ Test that the `approve_plan` correction bodies carry the Generic note, on both the initial-plan and the amendment path (`test/genericNotes.test.ts`).
+- Skipped by owner decision: wrapping the 211 lines over 120 characters.
+
 ## Appendix: skills used in this conversation
 
 | Skill | Invoked by | Times |
 |---|---|---|
-| `ponytail` | Owner (slash command: `full`, `lite`, then `off`) | 3 |
+| `ponytail` | Owner (slash command: `full`, `lite`, `off`, `lite`, `ultra`, `lite`, `lite`) | 7 |
 | `ponytail` | Agent (`full`, at owner's request for the refactor) | 1 |
 | `mattpocock-skills:code-review` | Agent (step 1 audit and final audit; 2 reviewer sub-agents each) | 2 |
-| `ponytail` | Owner (slash command: `lite`, after the final audit) | 1 |
+| `mattpocock-skills:pr` | Agent (PR body for `refactor/typed-session-state`) | 1 |
 
-Total: **2 distinct skills, 7 invocations.** The owner also asked for `mattpocock-skills:ask-matt`, but it isn't installed, so it wasn't used. Earlier sessions also mention Ponytail (checklist "Agent workflow" row), but their transcripts are not visible here, so they are not counted.
+Total: **3 distinct skills, 11 invocations.** The owner also asked for `mattpocock-skills:ask-matt`, but it isn't installed, so it wasn't used. Earlier sessions mention Ponytail too, but their transcripts aren't visible here, so they aren't counted.

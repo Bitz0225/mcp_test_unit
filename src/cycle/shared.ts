@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { reducedNote, type SessionRecord } from '../sessionStore.js';
 import { runDartTests, runGenericTests } from '../testRunner/run.js';
 import type { TestCaseResult, TestRunResult } from '../testRunner/types.js';
-import { additionOnly, readTestSnapshot, unchanged, type Snapshot } from '../testProtection.js';
+import { additionOnly, inconclusive, readTestSnapshot, referenceImpacts, unchanged, type Snapshot } from '../testProtection.js';
+import { unapprovedImpacts } from '../amendPlan.js';
 import type { Behavior, Snapshots } from '../sessionSchema.js';
 import { supportedFramework, type DartProject } from '../testRunner/adapter.js';
 import { widgetWarnings } from '../testRunner/widgets.js';
@@ -110,4 +111,23 @@ export function result<T extends object>(session: SessionRecord, extra: T) {
 }
 export function rememberWarnings(session: SessionRecord, run: TestRunResult): void {
   session.state.outOfScopeWarnings = [...new Set([...session.state.outOfScopeWarnings, ...widgetWarnings(run.warnings)])];
+}
+
+/**
+ * Impact check of a whole-suite run against the reference (Full mode only). Records latestImpacts when the run has
+ * no other findings, and returns the impacts that no pending approved repair covers.
+ */
+export function impactCheck(session: SessionRecord, behavior: Behavior, suite: TestRunResult, findings: string[], ownTest?: { filePath: string; name: string }): string[] {
+  const full = session.state.configuration.guarantees === 'full';
+  const impacts = !inconclusive(suite) && full ? referenceImpacts(referenceRun(session), suite, ownTest) : [];
+  const outstanding = behavior.kind === 'repair'
+    ? session.state.behaviors.filter((item) => item.kind === 'repair' && item.status === 'pending')
+    : [];
+  session.state.latestImpacts = findings.length ? [] : impacts;
+  return unapprovedImpacts(impacts, outstanding);
+}
+
+/** Response fields for a Green or Refactor check that did not advance. */
+export function notAdvanced(findings: string[], impacted: string[]) {
+  return { advanced: false, ...(!findings.length && impacted.length ? { blocked: 'needs amend_plan' } : {}), impacted, findings };
 }

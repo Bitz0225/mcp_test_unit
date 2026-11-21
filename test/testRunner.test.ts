@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { runProcess } from '../src/testRunner/process.ts';
 import { buildDartCommand, detectDartProject, listDartTestFiles } from '../src/testRunner/adapter.ts';
 import { parseDartJson } from '../src/testRunner/dartJson.ts';
 import { exceptionOriginatesIn } from '../src/testRunner/origin.ts';
-import { normalizeRunnerLocation, runGenericTests } from '../src/testRunner/run.ts';
+import { normalizeRunnerLocation, runDartTests, runGenericTests } from '../src/testRunner/run.ts';
 import { DEFAULT_TEST_TIMEOUT_MS } from '../src/testRunner/types.ts';
 import { markWidgetTests } from '../src/testRunner/widgets.ts';
 import type { TestCaseResult } from '../src/testRunner/types.ts';
@@ -192,4 +193,37 @@ test('decides whether an exception originates in the target source file from the
   assert.equal(exceptionOriginatesIn('package:app/other.dart 3:5  other\npackage:app/value.dart 9:1  value', 'lib/value.dart'), false);
   assert.equal(exceptionOriginatesIn('test/a_test.dart 4:9  main.<fn>', 'lib/value.dart'), false);
   assert.equal(exceptionOriginatesIn(undefined, 'lib/value.dart'), false);
+});
+
+test('runner locations under a symlinked project root resolve to project-relative paths', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'mcp-symlink-root-'));
+  const originalPath = process.env.PATH;
+  try {
+    const real = join(base, 'real');
+    await mkdir(join(real, 'test'), { recursive: true });
+    await writeFile(join(real, 'test', 'value_test.dart'), "void main() { test('value', () {}); }\n");
+    const linked = join(base, 'linked');
+    await symlink(real, linked, 'junction');
+    // A fake `dart` on PATH reports the test file by its real path, as the Dart runner does.
+    const url = pathToFileURL(join(await realpath(real), 'test', 'value_test.dart')).href;
+    const events = [
+      { type: 'testStart', test: { id: 1, name: 'value', line: 1, url } },
+      { type: 'testDone', testID: 1, result: 'success', skipped: false },
+      { type: 'done', success: true },
+    ].map((event) => JSON.stringify(event)).join('\n');
+    const bin = join(base, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'dart.cjs'), `process.stdout.write(${JSON.stringify(events + '\n')});\n`);
+    await writeFile(join(bin, 'dart'), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/dart.cjs" "$@"\n`);
+    await chmod(join(bin, 'dart'), 0o755);
+    await writeFile(join(bin, 'dart.cmd'), `@"${process.execPath}" "%~dp0dart.cjs" %*\r\n`);
+    process.env.PATH = `${bin}${delimiter}${originalPath ?? ''}`;
+
+    const run = await runDartTests({ framework: 'dart', projectRoot: linked, testDirectory: join(linked, 'test') });
+    assert.equal(run.exitCode, 0, JSON.stringify(run));
+    assert.equal(run.tests[0]?.filePath, 'test/value_test.dart');
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(base, { recursive: true, force: true });
+  }
 });

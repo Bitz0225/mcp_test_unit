@@ -1,7 +1,6 @@
 import { identifierSchema, loadSession, phaseError, saveSession } from '../sessionStore.js';
-import { inconclusive, referenceImpacts } from '../testProtection.js';
-import { unapprovedImpacts } from '../amendPlan.js';
-import { active, changedTestDiff, fileFindings, referenceRun, rememberWarnings, requireApprovedSnapshots, result, runSuite, runTarget, targetResult } from './shared.js';
+import { inconclusive } from '../testProtection.js';
+import { active, changedTestDiff, fileFindings, impactCheck, notAdvanced, rememberWarnings, requireApprovedSnapshots, result, runSuite, runTarget, targetResult } from './shared.js';
 
 export async function verifyGreen(root: string, raw: unknown) {
   const { identifier } = identifierSchema.parse(raw);
@@ -18,13 +17,10 @@ export async function verifyGreen(root: string, raw: unknown) {
   if (targetRun && targetResult(suite, behavior)?.status !== 'passed') findings.push('The target test did not pass exactly once in the whole-suite run.');
   if (inconclusive(suite)) findings.push('Whole-suite run was inconclusive; fix the runner and retry.');
   if (session.state.configuration.guarantees === 'reduced' && suite.exitCode !== 0) findings.push('Generic Green requires the whole suite to exit 0.');
-  const impacts = !inconclusive(suite) && session.state.configuration.guarantees === 'full' ? referenceImpacts(referenceRun(session), suite, { filePath: behavior.filePath, name: behavior.test.name }) : [];
-  const outstanding = behavior.kind === 'repair' ? session.state.behaviors.filter((item) => item.kind === 'repair' && item.status === 'pending') : [];
-  const impacted = unapprovedImpacts(impacts, outstanding);
-  session.state.latestImpacts = findings.length ? [] : impacts;
+  const impacted = impactCheck(session, behavior, suite, findings, { filePath: behavior.filePath, name: behavior.test.name });
   if (findings.length || impacted.length) {
     await saveSession(root, identifier, session);
-    return result(session, { advanced: false, ...(!findings.length && impacted.length ? { blocked: 'needs amend_plan' } : {}), impacted, findings, targetRun, suite });
+    return result(session, { ...notAdvanced(findings, impacted), targetRun, suite });
   }
   session.state.phase = 'refactor';
   await saveSession(root, identifier, session);
