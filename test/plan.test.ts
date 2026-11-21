@@ -6,13 +6,17 @@ import { test } from 'node:test';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
 import { selectStandards } from '../src/standardsCatalog.ts';
-import { submitCoverageReport } from '../src/coverageReport.ts';
+import * as z from 'zod/v4';
+import { coverageReportInputSchema, submitCoverageReport } from '../src/coverageReport.ts';
+import type { PlanBehavior } from '../src/sessionSchema.ts';
+
+type ReportInput = z.input<typeof coverageReportInputSchema>;
 import { suggestAdditionalTests, validateEditedPlan } from '../src/plan.ts';
 import { registerSuggestAdditionalTestsTool } from '../src/tools/suggestAdditionalTests.ts';
 import { registerApprovePlanTool } from '../src/tools/approvePlan.ts';
-import { approves, rejects, dismissed, unsupported } from './humanCtx.js';
+import { approves, rejects, dismissed, unsupported, registeredTool, type SessionAction } from './helpers.ts';
 
-async function withSession(action) {
+async function withSession(action: SessionAction) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-plan-'));
   try {
     await mkdir(join(root, 'test'));
@@ -33,12 +37,12 @@ async function withSession(action) {
   }
 }
 
-const proposal = (name) => ({ name, input: 'a number', expectedOutcome: 'bounded result' });
+const proposal = (name: string) => ({ name, input: 'a number', expectedOutcome: 'bounded result' });
 
-async function report(root, identifier) {
-  const standards = selectStandards(['number']).standards.map(({ id }) => ({ id, status: 'not-applicable', reason: 'Not relevant to this target.' }));
-  standards[0] = { id: standards[0].id, status: 'missing', proposedTests: [proposal('new edge')] };
-  standards[1] = { id: standards[1].id, status: 'covered', existingTests: [{ filePath: 'test/cart_test.dart', name: 'ordinary' }] };
+async function report(root: string, identifier: string) {
+  const standards: ReportInput['standards'] = selectStandards(['number']).standards.map(({ id }) => ({ id, status: 'not-applicable' as const, reason: 'Not relevant to this target.' }));
+  standards[0] = { id: standards[0]!.id, status: 'missing', proposedTests: [proposal('new edge')] };
+  standards[1] = { id: standards[1]!.id, status: 'covered', existingTests: [{ filePath: 'test/cart_test.dart', name: 'ordinary' }] };
   const result = await submitCoverageReport(root, {
     identifier, standards, requirementTests: [proposal('new requirement')],
     impact: [
@@ -50,7 +54,7 @@ async function report(root, identifier) {
 }
 
 test('compiles only accepted gaps, requirement tests, and modifications with an approval view', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
     const result = await suggestAdditionalTests(root, { identifier });
     assert.equal(result.currentPhase, 'approval');
@@ -62,22 +66,22 @@ test('compiles only accepted gaps, requirement tests, and modifications with an 
     ]);
     assert.equal(result.approvalView.behaviors.every((behavior) => !('filePath' in behavior.test)), true);
     assert.deepEqual(result.approvalView.tags, ['number']);
-    assert.equal(result.approvalView.evidence[0].existingTests[0].name, 'ordinary');
+    assert.equal(result.approvalView.evidence[0]?.existingTests?.[0]?.name, 'ordinary');
     assert.ok(result.approvalView.waivers.length);
     assert.equal(result.approvalView.impact.length, 2);
     const saved = await loadSession(root, identifier);
-    assert.deepEqual(saved.state.plan, result.approvalView.behaviors);
+    assert.deepEqual(saved.state.draftPlan, result.approvalView.behaviors);
     assert.equal(saved.state.planLocked, false);
     await assert.rejects(suggestAdditionalTests(root, { identifier }), /only allowed in propose.*approval/);
   });
 });
 
 test('requires accepted report and registered handler gives phase guidance', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     await assert.rejects(suggestAdditionalTests(root, { identifier }), /No accepted coverage report/);
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerSuggestAdditionalTestsTool(server, root);
-    const handler = server._registeredTools.suggest_additional_tests.handler;
+    const handler = registeredTool(server, 'suggest_additional_tests').handler;
     const response = await handler({ identifier });
     assert.equal(response.isError, true);
     assert.match(response.content[0].text, /submit_coverage_report/);
@@ -85,11 +89,12 @@ test('requires accepted report and registered handler gives phase guidance', asy
 });
 
 test('edited plan may change details and order but must retain required gap and impact behaviors', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
     const { approvalView } = await suggestAdditionalTests(root, { identifier });
     const session = await loadSession(root, identifier);
-    const validate = (plan) => validateEditedPlan(session.state.coverageReport, plan, session.state.relatedTests, session.state.tags, false, session.snapshots);
+    const validate = (plan: PlanBehavior[]) => validateEditedPlan(session.state.coverageReport, plan, session.state.relatedTests ?? [], session.state.tags, false, session.snapshots);
+    // edited[0] is the requirement add behavior (b2).
     const edited = [
       { ...approvalView.behaviors[1], test: proposal('human revised requirement') },
       approvalView.behaviors[2],
@@ -99,18 +104,18 @@ test('edited plan may change details and order but must retain required gap and 
     assert.deepEqual(validate(edited.slice(0, 2)), ['Standard "happy-typical" still needs 1 proposed test(s) in the approved plan.']);
     assert.match(validate(edited.slice(0, 1)).join(' '), /needs exactly one modify behavior/);
     assert.match(validate([...edited, edited[0]]).join(' '), /already used/);
-    assert.match(validate([{ ...edited[0], source: { type: 'standard', id: 'unknown' } }, ...edited.slice(1)]).join(' '), /outside the accepted checklist/);
+    assert.match(validate([{ ...(edited[0] as Extract<PlanBehavior, { kind: 'add' }>), source: { type: 'standard', id: 'unknown' } }, ...edited.slice(1)]).join(' '), /outside the accepted checklist/);
   });
 });
 
 test('approval is collected by elicitation: no channel, dismissal or an invalid plan changes nothing; approval locks the plan', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
     await suggestAdditionalTests(root, { identifier });
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerApprovePlanTool(server, root);
-    const handler = server._registeredTools.approve_plan.handler;
-    assert.equal(server._registeredTools.approve_plan.inputSchema.safeParse({ identifier, decision: 'approve' }).success, true, 'unknown keys are ignored, never trusted');
+    const handler = registeredTool(server, 'approve_plan').handler;
+    assert.equal(registeredTool(server, 'approve_plan').inputSchema.safeParse({ identifier, decision: 'approve' }).success, true, 'unknown keys are ignored, never trusted');
     const noChannel = await handler({ identifier, decision: 'approve' });
     assert.equal(noChannel.isError, true);
     assert.match(noChannel.content[0].text, /elicitation/);
@@ -122,23 +127,23 @@ test('approval is collected by elicitation: no channel, dismissal or an invalid 
     assert.match(cancelled.content[0].text, /did not give a decision/);
     assert.equal((await loadSession(root, identifier)).state.phase, 'approval');
     const tampered = await loadSession(root, identifier);
-    const original = tampered.state.plan;
-    tampered.state.plan = original.slice(0, 1);
+    const original = tampered.state.draftPlan;
+    tampered.state.draftPlan = original.slice(0, 1);
     await saveSession(root, identifier, tampered);
     const invalid = await handler({ identifier }, approves());
     assert.equal(invalid.isError, true);
     assert.match(invalid.content[0].text, /still needs|does not satisfy/);
     assert.equal((await loadSession(root, identifier)).state.planLocked, false);
-    tampered.state.plan = original;
+    tampered.state.draftPlan = original;
     await saveSession(root, identifier, tampered);
     const ctx = approves();
     const approved = JSON.parse((await handler({ identifier }, ctx)).content[0].text);
     assert.match(ctx.asked[0].message, /Approve or reject this test plan/);
     assert.equal(approved.currentPhase, 'ready');
     assert.equal(approved.planLocked, true);
-    assert.deepEqual(approved.behaviors.map((item) => item.status), ['pending', 'pending', 'pending']);
-    assert.deepEqual((await loadSession(root, identifier)).state.plan.map((item) => item.id), ['b1', 'b2', 'b3']);
-    assert.match((await loadSession(root, identifier)).snapshots['test/cart_test.dart'], /old cap/);
+    assert.deepEqual(approved.behaviors.map((item: { status: string }) => item.status), ['pending', 'pending', 'pending']);
+    assert.deepEqual((await loadSession(root, identifier)).state.behaviors.map((item) => item.id), ['b1', 'b2', 'b3']);
+    assert.match((await loadSession(root, identifier)).snapshots['test/cart_test.dart'] ?? '', /old cap/);
     const repeated = await handler({ identifier }, approves());
     assert.equal(repeated.isError, true);
     assert.match(repeated.content[0].text, /only allowed in approval/);
@@ -146,35 +151,36 @@ test('approval is collected by elicitation: no channel, dismissal or an invalid 
 });
 
 test('human rejection returns to propose and requires a fresh report', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
     await suggestAdditionalTests(root, { identifier });
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerApprovePlanTool(server, root);
-    const result = JSON.parse((await server._registeredTools.approve_plan.handler({ identifier }, rejects('Cover the cap boundary.'))).content[0].text);
+    const result = JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, rejects('Cover the cap boundary.'))).content[0].text);
     assert.equal(result.currentPhase, 'propose');
     assert.equal(result.comment, 'Cover the cap boundary.');
     assert.equal(result.planLocked, false);
     const saved = await loadSession(root, identifier);
     assert.equal(saved.state.coverageReport, null);
-    assert.deepEqual(saved.state.plan, []);
+    assert.deepEqual(saved.state.draftPlan, []);
     assert.match(saved.summary.nextStep, /submit_coverage_report/);
   });
 });
 
 test('approval records an absent bound file before any test write', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
     await suggestAdditionalTests(root, { identifier });
     const draft = await loadSession(root, identifier);
-    draft.state.plan[0] = { ...draft.state.plan[0], filePath: 'test/new_test.dart' };
+    draft.state.draftPlan[0] = { ...draft.state.draftPlan[0], filePath: 'test/new_test.dart' };
     await saveSession(root, identifier, draft);
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerApprovePlanTool(server, root);
-    const response = await server._registeredTools.approve_plan.handler({ identifier }, approves());
+    const response = await registeredTool(server, 'approve_plan').handler({ identifier }, approves());
     assert.equal(response.isError, undefined, JSON.stringify(response));
     const saved = await loadSession(root, identifier);
     assert.equal(saved.snapshots['test/new_test.dart'], null);
-    assert.equal(saved.state.plan[0].filePath, 'test/new_test.dart');
+    assert.equal(saved.state.behaviors[0].filePath, 'test/new_test.dart');
+    assert.deepEqual(saved.state.draftPlan, []);
   });
 });

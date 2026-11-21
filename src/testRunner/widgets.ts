@@ -1,8 +1,13 @@
 import { readFile, realpath } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
+import { within } from '../paths.js';
 import { fileURLToPath } from 'node:url';
 import type { DartProject } from './adapter.js';
 import type { TestCaseResult } from './types.js';
+
+const WIDGET_WARNING = 'Out-of-scope widget test failed';
+/** Keeps only the out-of-scope widget-test warnings, which are listed in the final summary and never block. */
+export const widgetWarnings = (warnings: string[]): string[] => warnings.filter((warning) => warning.includes(WIDGET_WARNING));
 
 export async function markWidgetTests(
   project: DartProject,
@@ -31,7 +36,7 @@ export async function markWidgetTests(
 
     test.outOfScope = true;
     if (test.status === 'failed') {
-      warnings.push(`Out-of-scope widget test failed: ${test.name}`);
+      warnings.push(`${WIDGET_WARNING}: ${test.name}`);
     }
   }
 
@@ -62,16 +67,11 @@ async function resolveTestFile(project: DartProject, path: string): Promise<stri
       realpath(project.projectRoot),
       realpath(project.testDirectory),
     ]);
-    if (!isWithin(root, candidate) || !isWithin(testDirectory, candidate)) return undefined;
+    if (!within(root, candidate) || !within(testDirectory, candidate)) return undefined;
   } catch {
     return undefined;
   }
   return candidate;
-}
-
-function isWithin(directory: string, path: string): boolean {
-  const fromDirectory = relative(directory, path);
-  return !isAbsolute(fromDirectory) && fromDirectory !== '..' && !fromDirectory.startsWith(`..${sep}`);
 }
 
 function pathKey(path: string): string {

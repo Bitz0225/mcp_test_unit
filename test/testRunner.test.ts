@@ -10,8 +10,9 @@ import { exceptionOriginatesIn } from '../src/testRunner/origin.ts';
 import { normalizeRunnerLocation, runGenericTests } from '../src/testRunner/run.ts';
 import { DEFAULT_TEST_TIMEOUT_MS } from '../src/testRunner/types.ts';
 import { markWidgetTests } from '../src/testRunner/widgets.ts';
+import type { TestCaseResult } from '../src/testRunner/types.ts';
 
-async function withProject(files, action) {
+async function withProject(files: Record<string, string>, action: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-unit-test-'));
   try {
     for (const [path, content] of Object.entries(files)) {
@@ -29,20 +30,20 @@ test('detects Flutter and Dart projects from pubspec signals', async () => {
   await withProject({
     'pubspec.yaml': 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n',
     'test/app_test.dart': '',
-  }, async (root) => {
+  }, async (root: string) => {
     assert.equal((await detectDartProject(root))?.framework, 'flutter');
   });
 
   await withProject({
     'pubspec.yaml': 'name: package\ndev_dependencies:\n  test: ^1.0.0\n',
     'test/package_test.dart': '',
-  }, async (root) => {
+  }, async (root: string) => {
     assert.equal((await detectDartProject(root))?.framework, 'dart');
   });
 
   await withProject({
     'pubspec.yaml': 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n',
-  }, async (root) => {
+  }, async (root: string) => {
     assert.equal((await detectDartProject(root))?.framework, 'flutter');
   });
 });
@@ -53,7 +54,7 @@ test('lists Dart test files recursively using the test filename convention', asy
     'test/unit_test.dart': '',
     'test/nested/other_test.dart': '',
     'test/helper.dart': '',
-  }, async (root) => {
+  }, async (root: string) => {
     assert.deepEqual(
       (await listDartTestFiles(join(root, 'test'))).map((file) => file.slice(root.length + 1)),
       [join('test', 'nested', 'other_test.dart'), join('test', 'unit_test.dart')],
@@ -65,7 +66,7 @@ test('builds fixed Dart and Flutter commands and rejects escaped test paths', as
   await withProject({
     'pubspec.yaml': 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n',
     'test/a_test.dart': '',
-  }, async (root) => {
+  }, async (root: string) => {
     const project = await detectDartProject(root);
     assert.ok(project);
     assert.deepEqual(await buildDartCommand(project, { filePath: 'test/a_test.dart', testName: 'has output' }), {
@@ -78,7 +79,7 @@ test('builds fixed Dart and Flutter commands and rejects escaped test paths', as
   await withProject({
     'pubspec.yaml': 'name: package\ndev_dependencies:\n  test: ^1.0.0\n',
     'test/a_test.dart': '',
-  }, async (root) => {
+  }, async (root: string) => {
     const project = await detectDartProject(root);
     assert.ok(project);
     assert.deepEqual(await buildDartCommand(project, { testName: 'has output' }), {
@@ -122,12 +123,12 @@ test('marks a uniquely identified failing testWidgets case as an out-of-scope wa
   await withProject({
     'pubspec.yaml': 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n',
     'test/widgets_test.dart': "void main() {\n  testWidgets('renders tile', (tester) async {});\n  test('calculates total', () {});\n}",
-  }, async (root) => {
+  }, async (root: string) => {
     const project = await detectDartProject(root);
     assert.ok(project);
-    const tests = [{ name: 'Card renders tile', filePath: 'test/widgets_test.dart', line: 2, status: 'failed' }];
+    const tests: TestCaseResult[] = [{ name: 'Card renders tile', filePath: 'test/widgets_test.dart', line: 2, status: 'failed' }];
     const warnings = await markWidgetTests(project, tests);
-    assert.equal(tests[0].outOfScope, true);
+    assert.equal(tests[0]!.outOfScope, true);
     assert.match(warnings[0], /Out-of-scope widget test failed/);
   });
 });
@@ -181,7 +182,7 @@ test('classifies thrown runtime errors, and a later teardown error or a "timeout
   ].map((event) => JSON.stringify(event)).join('\n');
   const [stub, assertion] = parseDartJson(events).tests;
   assert.equal(stub.failureKind, 'runtime');
-  assert.match(stub.stackTrace, /^package:app\/value\.dart/);
+  assert.match(stub?.stackTrace ?? '', /^package:app\/value\.dart/);
   assert.equal(assertion.failureKind, 'assertion');
 });
 

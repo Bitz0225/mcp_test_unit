@@ -5,12 +5,16 @@ import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
 import { runDartTests } from '../src/testRunner/run.ts';
-import { startCycle, writeTestFile, verifyRed, verifyGreen, verifyRefactor } from '../src/cycle.ts';
+import { startCycle } from '../src/cycle/start.ts';
+import { writeTestFile } from '../src/cycle/write.ts';
+import { verifyRed } from '../src/cycle/red.ts';
+import { verifyGreen } from '../src/cycle/green.ts';
+import { verifyRefactor } from '../src/cycle/refactor.ts';
 import { amendPlan } from '../src/amendPlan.ts';
 import { registerApprovePlanTool } from '../src/tools/approvePlan.ts';
-import { approves, confirms } from '../test/humanCtx.js';
+import { approves, confirms, registeredTool } from '../test/helpers.ts';
 
-const fixture = new URL('./flutter-adapter/', import.meta.url);
+const fixture = new URL('../fixtures/flutter-adapter/', import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'mcp-flutter-amendment-'));
 try {
   await mkdir(join(root, 'lib'));
@@ -32,8 +36,7 @@ try {
   session.state.planLocked = true;
   session.state.relatedTestFiles = ['test/old_test.dart'];
   session.state.relatedTests = [{ filePath: 'test/old_test.dart', testNames: ['old value'] }];
-  session.state.plan = [{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value_test.dart', test: { name: 'new value', input: 'value()', expectedOutcome: '2' } }];
-  session.state.behaviors = [{ ...session.state.plan[0], status: 'pending' }];
+  session.state.behaviors = [{ ...{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value_test.dart', test: { name: 'new value', input: 'value()', expectedOutcome: '2' } }, status: 'pending' }];
   session.snapshots['test/old_test.dart'] = oldTest;
   session.snapshots['test/value_test.dart'] = null;
   await saveSession(root, identifier, session);
@@ -49,7 +52,7 @@ try {
   assert.equal(submission.currentPhase, 'approval');
   const server = new McpServer({ name: 'amendment-demo', version: '1.0.0' });
   registerApprovePlanTool(server, root);
-  const approval = JSON.parse((await server._registeredTools.approve_plan.handler({ identifier }, approves())).content[0].text);
+  const approval = JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, approves())).content[0].text);
   assert.equal(approval.currentPhase, 'ready');
   assert.equal(approval.behaviors[0].status, 'suspended');
   assert.equal((await startCycle(root, { identifier })).currentPhase, 'green');

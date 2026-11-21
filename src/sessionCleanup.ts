@@ -4,8 +4,8 @@ import { deleteSession, type SessionRecord } from './sessionStore.js';
  * Called once when a session reaches `done` (the session must already be saved so the summary is current).
  * Builds the final summary, then deletes only the session's own file. A failed deletion is reported, not hidden.
  */
-export async function completeSession(root: string, identifier: string, session: SessionRecord, outOfScopeWarnings: string[]): Promise<object> {
-  const finalSummary = { ...session.summary, outOfScopeWarnings: [...new Set(outOfScopeWarnings)], changedTestDiffs: (session.state.changedTestDiffs as object[] | undefined) ?? [] };
+export async function completeSession(root: string, identifier: string, session: SessionRecord, outOfScopeWarnings: string[]) {
+  const finalSummary = { ...session.summary, outOfScopeWarnings: [...new Set(outOfScopeWarnings)], changedTestDiffs: session.state.changedTestDiffs ?? [] };
   try {
     await deleteSession(root, identifier);
     return { finalSummary, sessionFileDeleted: true };

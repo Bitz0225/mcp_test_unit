@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { coverageReportInputSchema, submitCoverageReport } from '../coverageReport.js';
-import { loadSession } from '../sessionStore.js';
+import { NAMES_NOTE } from '../sessionStore.js';
+import { reply, replyError } from './respond.js';
 
 export function registerSubmitCoverageReportTool(server: McpServer, projectRoot: string): void {
   server.registerTool('submit_coverage_report', {
@@ -9,15 +10,9 @@ export function registerSubmitCoverageReportTool(server: McpServer, projectRoot:
   }, async (input) => {
     try {
       const result = await submitCoverageReport(projectRoot, input);
-      return { ...(result && 'accepted' in result && result.accepted === false ? { isError: true } : {}), content: [{ type: 'text', text: JSON.stringify(result) }] };
+      return reply(result, 'accepted' in result && result.accepted === false);
     } catch (error) {
-      const session = await loadSession(projectRoot, input.identifier).catch(() => undefined);
-      return { isError: true, content: [{ type: 'text', text: JSON.stringify({
-        error: error instanceof Error ? error.message : String(error),
-        currentPhase: session?.state.phase ?? 'unknown',
-        nextStep: session?.summary.nextStep ?? 'Check the session identifier and retry.',
-        ...((session?.state.configuration as { guarantees?: string } | undefined)?.guarantees === 'reduced' ? { note: 'Reduced guarantees: Generic test names are checked in saved file text; completeness cannot be proven.' } : {}),
-      }) }] };
+      return replyError(projectRoot, input.identifier, error, NAMES_NOTE);
     }
   });
 }

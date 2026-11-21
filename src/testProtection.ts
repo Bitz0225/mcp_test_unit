@@ -1,13 +1,10 @@
 import { lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep, win32 } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { TestCaseResult, TestRunResult } from './testRunner/types.js';
+import { fileKey, testIdentity, within as withinPath } from './paths.js';
+import type { ReferenceImpact } from './sessionSchema.js';
 
 export type Snapshot = string | null;
-
-export function fileKey(path: string): string {
-  return (path.startsWith('file:') ? fileURLToPath(path) : path).replace(/\\/g, '/').toLowerCase();
-}
 // A leading byte-order mark is an encoding detail, not a content change; line endings are normalized too.
 const normalizeText = (text: string): string => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 export function normalizedLines(text: string): string[] { return normalizeText(text).split('\n'); }
@@ -27,10 +24,7 @@ export function additionOnly(before: Snapshot, after: Snapshot): boolean {
   return index === oldLines.length;
 }
 
-function within(parent: string, child: string): boolean {
-  const from = relative(parent.toLowerCase(), child.toLowerCase());
-  return !isAbsolute(from) && from !== '..' && !from.startsWith(`..${sep}`);
-}
+const within = (parent: string, child: string): boolean => withinPath(parent.toLowerCase(), child.toLowerCase());
 
 export async function checkedTestFile(projectRoot: string, testDirectory: string, filePath: string, createParents = false): Promise<string> {
   const normalized = filePath.replace(/\\/g, '/');
@@ -72,12 +66,9 @@ export async function readTestSnapshot(projectRoot: string, testDirectory: strin
   });
 }
 
-function resultKey(test: TestCaseResult): string | undefined {
-  if (!test.filePath) return undefined;
-  return `${fileKey(test.filePath)}\0${test.name}`;
-}
+const resultKey = (test: TestCaseResult): string | undefined => test.filePath ? testIdentity(test.filePath, test.name) : undefined;
 
-export interface ReferenceImpact { filePath: string; name: string; reason: string; status: 'failed' | 'skipped' | 'missing'; previouslyPassed: boolean }
+export type { ReferenceImpact };
 
 export function referenceImpacts(reference: TestRunResult, current: TestRunResult, active?: { filePath: string; name: string }): ReferenceImpact[] {
   const findings: ReferenceImpact[] = [];

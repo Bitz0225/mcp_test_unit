@@ -1,6 +1,7 @@
 import * as z from 'zod/v4';
-import { win32 } from 'node:path';
-import { loadSession, saveSession, type SessionRecord } from './sessionStore.js';
+import { identifierSchema, loadSession, phaseError, reducedNote, saveSession, type SessionRecord, NAMES_NOTE } from './sessionStore.js';
+import { fileKey, isNormalizedPathUnder, testIdentity } from './paths.js';
+import type { CoverageReport } from './sessionSchema.js';
 import { selectStandards } from './standardsCatalog.js';
 
 const testRefSchema = z.object({ filePath: z.string(), name: z.string() });
@@ -13,8 +14,7 @@ const impactSchema = z.object({
   test: testRefSchema, status: z.enum(['unaffected', 'needs-modification']),
   reason: z.string(), requirementReference: z.string().optional(),
 });
-export const coverageReportInputSchema = z.object({
-  identifier: z.string().regex(/^[a-z0-9_]+$/),
+export const coverageReportInputSchema = identifierSchema.extend({
   standards: z.array(decisionSchema),
   requirementTests: z.array(proposedTestSchema),
   impact: z.array(impactSchema),
@@ -23,10 +23,8 @@ export const coverageReportInputSchema = z.object({
 type Input = z.infer<typeof coverageReportInputSchema>;
 type ProposedTest = z.infer<typeof proposedTestSchema>;
 type TestRef = z.infer<typeof testRefSchema>;
-type Decision = z.infer<typeof decisionSchema>;
 
-function fileKey(path: string): string { return path.replace(/\\/g, '/').toLowerCase(); }
-function testKey(test: TestRef): string { return `${fileKey(test.filePath)}\0${test.name}`; }
+const testKey = (test: TestRef): string => testIdentity(test.filePath, test.name);
 function nonblank(value: string | undefined): boolean { return !!value?.trim(); }
 
 function validateProposals(tests: ProposedTest[], label: string, corrections: string[], names: Set<string>, existingNames: Set<string>): void {
@@ -43,12 +41,12 @@ function validateProposals(tests: ProposedTest[], label: string, corrections: st
   }
 }
 
-export function validateCoverageReport(session: SessionRecord, input: Input): { corrections: string[]; report?: object } {
+export function validateCoverageReport(session: SessionRecord, input: Input): { corrections: string[]; report?: undefined } | { corrections: []; report: CoverageReport } {
   const corrections: string[] = [];
-  const tags = session.state.tags as string[];
+  const tags = session.state.tags;
   const checklist = selectStandards(tags).standards;
-  const listed = session.state.relatedTests as { filePath: string; testNames: string[] }[];
-  const generic = (session.state.configuration as { guarantees?: string }).guarantees === 'reduced';
+  const listed = session.state.relatedTests ?? [];
+  const generic = session.state.configuration.guarantees === 'reduced';
   const byFile = new Map(listed.map((entry) => [fileKey(entry.filePath), entry]));
   const existingKeys = new Set(listed.flatMap((entry) => entry.testNames.map((name) => testKey({ filePath: entry.filePath, name }))));
   const existingNames = new Set(listed.flatMap((entry) => entry.testNames));
@@ -68,7 +66,7 @@ export function validateCoverageReport(session: SessionRecord, input: Input): { 
     if (generic && nonblank(reference.name)) existingNames.add(reference.name);
   }
 
-  const normalized: object[] = [];
+  const normalized: CoverageReport['standards'] = [];
   for (const decision of input.standards) {
     decisionCounts.set(decision.id, (decisionCounts.get(decision.id) ?? 0) + 1);
     if (!standardIds.has(decision.id)) {
@@ -124,16 +122,16 @@ export function validateCoverageReport(session: SessionRecord, input: Input): { 
   for (const proposed of [...input.standards.flatMap((entry) => entry.proposedTests ?? []), ...input.requirementTests]) {
     if (generic && !proposed.filePath?.trim()) corrections.push(`Generic proposed test "${proposed.name}" needs an explicit filePath; no adapter can choose one.`);
     if (proposed.filePath) {
-      const path = proposed.filePath.replace(/\\/g, '/');
-      const directory = ((session.state.configuration as { testDirectory?: string }).testDirectory ?? 'test').replace(/\\/g, '/').replace(/\/$/, '');
-      if (win32.isAbsolute(proposed.filePath) || path.startsWith('/') || path.split('/').some((part) => !part || part === '.' || part === '..') || !path.toLowerCase().startsWith(`${directory.toLowerCase()}/`)) corrections.push(`Proposed test "${proposed.name}" filePath must be inside the configured test directory.`);
+      const directory = session.state.configuration.testDirectory ?? 'test';
+      if (!isNormalizedPathUnder(proposed.filePath, directory)) corrections.push(`Proposed test "${proposed.name}" filePath must be inside the configured test directory.`);
     }
     if (generic && existingNames.has(proposed.name)) corrections.push(`Proposed test "${proposed.name}" collides with an existing test in the Generic inventory. Use a new name.`);
   }
-  return { corrections, ...(corrections.length ? {} : { report: { standards: normalized, requirementTests: input.requirementTests, impact: input.impact } }) };
+  if (corrections.length) return { corrections };
+  return { corrections: [], report: { standards: normalized, requirementTests: input.requirementTests, impact: input.impact } };
 }
 
-export async function submitCoverageReport(projectRoot: string, raw: unknown): Promise<object> {
+export async function submitCoverageReport(projectRoot: string, raw: unknown) {
   const parsed = coverageReportInputSchema.safeParse(raw);
   if (!parsed.success) {
     const id = z.object({ identifier: z.string() }).safeParse(raw);
@@ -142,16 +140,16 @@ export async function submitCoverageReport(projectRoot: string, raw: unknown): P
       accepted: false, currentPhase: session?.state.phase ?? 'unknown',
       nextStep: 'Correct the coverage report fields and resubmit.',
       corrections: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
-      ...((session?.state.configuration as { guarantees?: string } | undefined)?.guarantees === 'reduced' ? { note: 'Reduced guarantees: Generic test names are checked in saved file text; completeness cannot be proven.' } : {}),
+      ...reducedNote(session, NAMES_NOTE),
     };
   }
   const input = parsed.data;
   const session = await loadSession(projectRoot, input.identifier);
-  if (session.state.phase !== 'propose') throw new Error(`Session is in ${session.state.phase}. submit_coverage_report is only allowed in propose. Next: ${session.summary.nextStep}`);
+  if (session.state.phase !== 'propose') throw phaseError(session, 'submit_coverage_report', 'propose');
   if (!session.state.standardsRequested) throw new Error('Call get_applicable_standards before submitting a coverage report.');
   const result = validateCoverageReport(session, input);
-  if (result.corrections.length) return { accepted: false, currentPhase: session.state.phase, nextStep: 'Correct the listed entries and resubmit the coverage report.', corrections: result.corrections, ...((session.state.configuration as { guarantees?: string }).guarantees === 'reduced' ? { note: 'Reduced guarantees: Generic test names are checked in saved file text; completeness cannot be proven.' } : {}) };
+  if (!result.report) return { accepted: false, currentPhase: session.state.phase, nextStep: 'Correct the listed entries and resubmit the coverage report.', corrections: result.corrections, ...reducedNote(session, NAMES_NOTE) };
   session.state.coverageReport = result.report;
   await saveSession(projectRoot, input.identifier, session);
-  return { accepted: true, currentPhase: session.state.phase, nextStep: session.summary.nextStep, report: result.report, ...((session.state.configuration as { guarantees?: string }).guarantees === 'reduced' ? { note: 'Reduced guarantees: Generic test names are checked in saved file text; completeness cannot be proven.' } : {}) };
+  return { accepted: true, currentPhase: session.state.phase, nextStep: session.summary.nextStep, report: result.report, ...reducedNote(session, NAMES_NOTE) };
 }

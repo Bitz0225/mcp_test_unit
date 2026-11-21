@@ -1,7 +1,13 @@
 import { link, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep, posix, win32 } from 'node:path';
+import { resolve, posix, win32 } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import * as z from 'zod/v4';
+import { fileKey, within } from './paths.js';
+import { snapshotsSchema, stateSchema, type SessionState, type Snapshots } from './sessionSchema.js';
+
+const identifierPattern = z.string().regex(/^[a-z0-9_]+$/);
+/** Base input schema for every tool that acts on an existing session. */
+export const identifierSchema = z.object({ identifier: identifierPattern });
 
 export const createSessionInputSchema = z.object({
   title: z.string().trim().min(1),
@@ -13,27 +19,13 @@ export const createSessionInputSchema = z.object({
 
 export type CreateSessionInput = z.infer<typeof createSessionInputSchema>;
 
-const stateSchema = z.object({
-  title: z.string(),
-  requirements: z.string(),
-  target: z.object({
-    path: z.string(),
-    languageHint: z.string().optional(),
-    frameworkHint: z.string().optional(),
-  }),
-  phase: z.enum(['discover', 'propose', 'approval', 'ready', 'red', 'green', 'refactor', 'done']),
-  configuration: z.object({ status: z.enum(['resolved', 'ambiguous', 'needs-input']) }).passthrough(),
-  relatedTestFiles: z.array(z.string()),
-  behaviors: z.array(z.record(z.string(), z.unknown())),
-}).passthrough();
-
-const sessionFileSchema = z.object({
+const sessionFileSchema = z.strictObject({
   summary: z.unknown(),
   state: stateSchema,
-  snapshots: z.record(z.string(), z.string().nullable()),
+  snapshots: snapshotsSchema,
 });
 
-export type SessionState = z.infer<typeof stateSchema>;
+export type { SessionState };
 export interface SessionSummary {
   targetPath: string;
   relatedTestFiles: string[];
@@ -45,7 +37,20 @@ export interface SessionSummary {
 export interface SessionRecord {
   summary: SessionSummary;
   state: SessionState;
-  snapshots: Record<string, string | null>;
+  snapshots: Snapshots;
+}
+
+export function phaseError(session: SessionRecord, tool: string, allowed: string): Error {
+  return new Error(`Session is in ${session.state.phase}. ${tool} is only allowed in ${allowed}. Next: ${session.summary.nextStep}`);
+}
+
+export const CYCLE_NOTE = 'Reduced guarantees: Generic mode uses whole-suite exit codes and cannot identify one failing test.';
+export const NAMES_NOTE = 'Reduced guarantees: Generic test names are checked in saved file text; completeness cannot be proven.';
+export const EXIT_CODE_NOTE = 'Reduced guarantees: Generic mode uses exit-code results and cannot run a single test.';
+
+/** The reduced-guarantees note every Generic-mode response carries; `{}` in Full mode. */
+export function reducedNote(session: SessionRecord | undefined, text: string): { note?: string } {
+  return session?.state.configuration.guarantees === 'reduced' ? { note: text } : {};
 }
 
 export async function createSession(projectRoot: string, rawInput: unknown): Promise<{ identifier: string; session: SessionRecord }> {
@@ -61,7 +66,7 @@ export async function createSession(projectRoot: string, rawInput: unknown): Pro
     if (!isMissing(error)) throw error;
   }
   if (existing) {
-    if (samePath(existing.state.target.path, targetPath)) {
+    if (fileKey(existing.state.target.path) === fileKey(targetPath)) {
       throw new Error(`A session for this target already exists (id: ${identifier}, phase: ${existing.state.phase}). Inspect its file and continue it with that id, or delete it, then create the session again.`);
     }
     throw new Error(`Session identifier collision: target "${targetPath}" maps to id "${identifier}", which is already used by target "${existing.state.target.path}". No session was created. Choose a target path that maps to a different identifier.`);
@@ -81,7 +86,7 @@ export async function createSession(projectRoot: string, rawInput: unknown): Pro
     tags: [],
     standardsRequested: false,
     coverageReport: null,
-    plan: [],
+    draftPlan: [],
     planLocked: false,
     behaviors: [],
     baseline: null,
@@ -100,9 +105,7 @@ export async function getSessionStatus(projectRoot: string, identifier: string):
 }
 
 export async function loadSession(projectRoot: string, identifier: string): Promise<SessionRecord> {
-  if (!/^[a-z0-9_]+$/.test(identifier) || identifier.includes('..')) {
-    throw new Error('Invalid session identifier. Use the identifier returned by create_session.');
-  }
+  if (!identifierPattern.safeParse(identifier).success) throw new Error('Invalid session identifier. Use the identifier returned by create_session.');
   const { sessionsDirectory } = await getSessionsDirectory(projectRoot, false);
   return readSessionFile(resolve(sessionsDirectory, `${identifier}.json`));
 }
@@ -113,6 +116,9 @@ export async function saveSession(projectRoot: string, identifier: string, sessi
   const { sessionsDirectory } = await getSessionsDirectory(projectRoot, false);
   const filePath = resolve(sessionsDirectory, `${identifier}.json`);
   const temporaryPath = resolve(sessionsDirectory, `.${randomUUID()}.tmp`);
+  // Validate before writing so a malformed state is caught here, not on the next load.
+  const parsed = stateSchema.safeParse(session.state);
+  if (!parsed.success) throw new Error(`Internal error: refusing to save an invalid session state: ${parsed.error.message}`);
   session.summary = summarize(session.state);
   try {
     await writeFile(temporaryPath, JSON.stringify(session, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
@@ -124,9 +130,7 @@ export async function saveSession(projectRoot: string, identifier: string, sessi
 
 /** Deletes only the named session's own JSON file inside test_sessions/. Never touches tests or source. */
 export async function deleteSession(projectRoot: string, identifier: string): Promise<void> {
-  if (!/^[a-z0-9_]+$/.test(identifier) || identifier.includes('..')) {
-    throw new Error('Invalid session identifier. Use the identifier returned by create_session.');
-  }
+  if (!identifierPattern.safeParse(identifier).success) throw new Error('Invalid session identifier. Use the identifier returned by create_session.');
   const { sessionsDirectory } = await getSessionsDirectory(projectRoot, false);
   const filePath = resolve(sessionsDirectory, `${identifier}.json`);
   const details = await lstat(filePath);
@@ -140,21 +144,32 @@ function summarize(state: SessionState): SessionSummary {
     relatedTestFiles: [...state.relatedTestFiles],
     phase: state.phase,
     configurationStatus: state.configuration.status,
-    behaviorStatuses: state.behaviors.map((behavior) => typeof behavior.status === 'string' ? behavior.status : 'pending'),
-    nextStep: state.phase === 'discover'
-      ? state.baseline ? 'Discovery is complete; call get_applicable_standards.'
-        : state.configuration.status !== 'resolved' ? 'Call find_related_tests, then ask the human for unresolved configuration and call configure_session.'
-          : state.discoveryComplete ? 'Call run_tests to record the whole-suite baseline.'
-            : 'Call find_related_tests to discover related tests and project configuration.'
-      : state.phase === 'propose' ? state.coverageReport ? 'Call suggest_additional_tests to compile the accepted report.' : state.standardsRequested ? 'Call submit_coverage_report with the filtered checklist.' : 'Call get_applicable_standards.'
-        : state.phase === 'approval' ? 'Present the approval view to the human, then call approve_plan with their decision.'
-          : state.phase === 'ready' ? 'Call start_cycle for the next approved behavior.'
-            : state.phase === 'red' ? 'Write the bound test file, then call verify_red.'
-              : state.phase === 'green' ? 'Implement the behavior, then call verify_green.'
-                : state.phase === 'refactor' ? 'Call verify_refactor after cleanup.'
-                  : 'The session is done; the final summary was returned once and the session file is removed.',
+    behaviorStatuses: state.behaviors.map((behavior) => behavior.status),
+    nextStep: NEXT_STEP[state.phase](state),
   };
 }
+
+const NEXT_STEP: Record<SessionState['phase'], (state: SessionState) => string> = {
+  discover: (state) => {
+    if (state.baseline) return 'Discovery is complete; call get_applicable_standards.';
+    if (state.configuration.status !== 'resolved') {
+      return 'Call find_related_tests, then ask the human for unresolved configuration and call configure_session.';
+    }
+    if (state.discoveryComplete) return 'Call run_tests to record the whole-suite baseline.';
+    return 'Call find_related_tests to discover related tests and project configuration.';
+  },
+  propose: (state) => {
+    if (state.coverageReport) return 'Call suggest_additional_tests to compile the accepted report.';
+    if (state.standardsRequested) return 'Call submit_coverage_report with the filtered checklist.';
+    return 'Call get_applicable_standards.';
+  },
+  approval: () => 'Present the approval view to the human, then call approve_plan with their decision.',
+  ready: () => 'Call start_cycle for the next approved behavior.',
+  red: () => 'Write the bound test file, then call verify_red.',
+  green: () => 'Implement the behavior, then call verify_green.',
+  refactor: () => 'Call verify_refactor after cleanup.',
+  done: () => 'The session is done; the final summary was returned once and the session file is removed.',
+};
 
 function normalizeTargetPath(value: string): string {
   const targetPath = value.trim().replace(/\\/g, '/');
@@ -185,10 +200,6 @@ function identifierForTarget(targetPath: string): string {
   return `${name || 'target'}_test`;
 }
 
-function samePath(left: string, right: string): boolean {
-  return left.replace(/\\/g, '/').toLowerCase() === right.toLowerCase();
-}
-
 async function getSessionsDirectory(projectRoot: string, create: boolean): Promise<{ sessionsDirectory: string }> {
   const root = await realpath(resolve(projectRoot));
   const requested = resolve(root, 'test_sessions');
@@ -197,8 +208,7 @@ async function getSessionsDirectory(projectRoot: string, create: boolean): Promi
     if (isMissing(error)) throw new Error('No session directory exists for this project. Create a session first.');
     throw error;
   });
-  const fromRoot = relative(root, sessionsDirectory);
-  if (isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith(`..${sep}`)) {
+  if (!within(root, sessionsDirectory)) {
     throw new Error('The test_sessions directory resolves outside the project root. Refusing session access.');
   }
   return { sessionsDirectory };
@@ -220,7 +230,7 @@ async function readSessionFile(filePath: string): Promise<SessionRecord> {
     const parsed = sessionFileSchema.parse(JSON.parse(contents));
     return { summary: summarize(parsed.state), state: parsed.state, snapshots: parsed.snapshots };
   } catch (error) {
-    throw new Error(`Session file ${filePath} is damaged or has an unsupported format: ${errorMessage(error)}`);
+    throw new Error(`Session file ${filePath} is damaged or has an unsupported format: ${errorMessage(error)}. Start a new session and delete this one; hand edits are unsupported.`);
   }
 }
 

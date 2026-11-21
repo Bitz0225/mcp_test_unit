@@ -7,6 +7,7 @@ import { markWidgetTests } from './widgets.js';
 import { DEFAULT_TEST_TIMEOUT_MS } from './types.js';
 import { isAbsolute, relative, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { realpath } from 'node:fs/promises';
 
 export function normalizeRunnerLocation(projectRoot: string, raw: string): string {
   let location = raw;
@@ -32,8 +33,10 @@ export async function runDartTests(
   const process = await runProcess(command, project.projectRoot, DEFAULT_TEST_TIMEOUT_MS);
   const parsed = parseDartJson(process.stdout);
   const errors = [...parsed.errors];
+  // The runner reports real paths; a symlinked root (macOS /var -> /private/var) must be resolved the same way.
+  const root = await realpath(project.projectRoot).catch(() => project.projectRoot);
   for (const test of parsed.tests) {
-    if (test.filePath) test.filePath = normalizeRunnerLocation(project.projectRoot, test.filePath);
+    if (test.filePath) test.filePath = normalizeRunnerLocation(root, test.filePath);
   }
   const warnings = await markWidgetTests(project, parsed.tests);
   if (process.spawnError) errors.push(process.spawnError);

@@ -8,8 +8,8 @@ test('shipped catalog has the approved categories, tags, entries, and count floo
   assert.equal(catalog.categories.length, 8);
   assert.equal(catalog.tags.length, 21);
   assert.equal(catalog.entries.length, 51);
-  assert.deepEqual([1, 2, 3].map((count) => catalog.entries.filter((entry) => entry.minCount === count).length), [35, 11, 5]);
-  assert.equal(new Set(catalog.entries.map((entry) => entry.id)).size, 51);
+  assert.deepEqual([1, 2, 3].map((count) => catalog.entries.filter((entry: { minCount: number }) => entry.minCount === count).length), [35, 11, 5]);
+  assert.equal(new Set(catalog.entries.map((entry: { id: string }) => entry.id)).size, 51);
   assert.deepEqual(catalog.matching.visibleToAI, ['id', 'category', 'description', 'minCount']);
 });
 
