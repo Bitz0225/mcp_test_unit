@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { askPlanDecision, decidePlan } from '../plan.js';
 import { decideAmendment } from '../amendPlan.js';
-import { identifierSchema } from '../sessionStore.js';
+import { identifierSchema, NAMES_NOTE } from '../sessionStore.js';
 import type { HandlerContext } from '../humanDecision.js';
 import { reply, replyError } from './respond.js';
 
@@ -16,7 +16,7 @@ export function registerApprovePlanTool(server: McpServer, projectRoot: string):
       const body = await decide(projectRoot, identifier, session, human);
       return reply(body, 'error' in body);
     } catch (error) {
-      return replyError(projectRoot, input.identifier, error);
+      return replyError(projectRoot, input.identifier, error, NAMES_NOTE);
     }
   });
 }

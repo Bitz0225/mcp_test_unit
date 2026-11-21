@@ -161,6 +161,7 @@ export async function decidePlan(root: string, identifier: string, session: Sess
       error: 'The plan does not satisfy the accepted coverage report.', corrections,
       currentPhase: session.state.phase,
       nextStep: 'The human may reject the plan; then resubmit the coverage report.',
+      ...reducedNote(session, NAMES_NOTE),
     };
     const snapshots = { ...session.snapshots };
     const directory = configuration.testDirectory ?? 'test';

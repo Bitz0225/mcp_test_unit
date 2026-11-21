@@ -140,7 +140,7 @@ Do not touch during the refactor:
 ## 6. After the refactor
 
 1. ✅ Owner sign-off for Milestones 8 and 9 (2026-11-21); checklist rows from §3.6 updated.
-   - Deferred spec fix (owner decision 2026-11-21): in Generic sessions, error responses from `suggest_additional_tests`, `approve_plan`, `configure_session`, `find_related_tests` and `run_tests` must carry the reduced-guarantees note (CLAUDE.md §5.3). The fix is to pass a note to their `handle`/`replyError` calls.
+   - ✅ Deferred spec fix done 2026-11-22: `replyError` defaults to `EXIT_CODE_NOTE`, so every tool error in a Generic session carries the reduced-guarantees note (CLAUDE.md §5.3). Plan and approval errors use `NAMES_NOTE`, and the `approve_plan` correction bodies now carry the note too. `test/genericNotes.test.ts` covers all five tools.
 2. **Milestone 10:** one MCP prompt (`server.registerPrompt`) built from guide §5.1, §5.2 and §10. It gives the workflow order, the next steps and the boundaries, and contains no catalog content. Verify it with a fresh-session walkthrough.
 3. Remove `ping` (decided: keep it through Milestone 10 only).
 4. Stop: Milestone 11 and §11 are backlog.

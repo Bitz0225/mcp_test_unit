@@ -106,6 +106,7 @@ export async function decideAmendment(root: string, identifier: string, session:
     if (corrections.length) return {
       error: 'The amendment needs corrections.', corrections, currentPhase: 'approval',
       nextStep: 'Ask the human to reject the amendment, then submit a corrected one with amend_plan.',
+      ...reducedNote(session, 'Reduced guarantees: Generic test names are checked in saved file text; per-test impact cannot be proven.'),
     };
     const snapshots = { ...session.snapshots };
     const directory = session.state.configuration.testDirectory ?? 'test';
