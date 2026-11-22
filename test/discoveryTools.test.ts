@@ -1,4 +1,4 @@
-import { confirms } from './humanCtx.js';
+import { confirms, registeredTool } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,8 +22,8 @@ test('registered discovery tools complete a Generic baseline through their handl
     registerFindRelatedTestsTool(server, root);
     registerConfigureSessionTool(server, root);
     registerRunTestsTool(server, root);
-    const call = async (name, input) => {
-      const response = await server._registeredTools[name].handler(input, confirms());
+    const call = async (name: string, input: object) => {
+      const response = await registeredTool(server, name).handler(input, confirms());
       assert.equal(response.isError, undefined, JSON.stringify(response));
       return JSON.parse(response.content[0].text);
     };
@@ -35,7 +35,7 @@ test('registered discovery tools complete a Generic baseline through their handl
     });
     assert.equal((await call('find_related_tests', { identifier })).mode, 'alter');
     assert.equal((await call('run_tests', { identifier })).currentPhase, 'propose');
-    const rejected = await server._registeredTools.run_tests.handler({ identifier });
+    const rejected = await registeredTool(server, 'run_tests').handler({ identifier });
     assert.equal(rejected.isError, true);
     assert.match(rejected.content[0].text, /only allowed in red, green, or refactor/);
   } finally {

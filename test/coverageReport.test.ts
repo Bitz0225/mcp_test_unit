@@ -6,15 +6,19 @@ import { test } from 'node:test';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
 import { selectStandards } from '../src/standardsCatalog.ts';
-import { submitCoverageReport } from '../src/coverageReport.ts';
+import * as z from 'zod/v4';
+import { coverageReportInputSchema, submitCoverageReport } from '../src/coverageReport.ts';
+import { registeredTool, view, type SessionAction } from './helpers.ts';
+
+type ReportInput = z.input<typeof coverageReportInputSchema>;
 import { registerSubmitCoverageReportTool } from '../src/tools/submitCoverageReport.ts';
 import { registerGetApplicableStandardsTool } from '../src/tools/getApplicableStandards.ts';
 
-const ref = (name) => ({ filePath: 'test/cart_test.dart', name });
-const proposal = (name) => ({ name, input: 'input', expectedOutcome: 'expected' });
-const decisions = (tags = []) => selectStandards(tags).standards.map(({ id }) => ({ id, status: 'not-applicable', reason: 'Not relevant to this target.' }));
+const ref = (name: string) => ({ filePath: 'test/cart_test.dart', name });
+const proposal = (name: string): ReportInput['requirementTests'][number] => ({ name, input: 'input', expectedOutcome: 'expected' });
+const decisions = (tags: string[] = []): ReportInput['standards'] => selectStandards(tags).standards.map(({ id }) => ({ id, status: 'not-applicable' as const, reason: 'Not relevant to this target.' }));
 
-async function withSession(action, { generic = false, mode = 'alter' } = {}) {
+async function withSession(action: SessionAction, { generic = false, mode = 'alter' as 'new' | 'alter' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-coverage-'));
   try {
     const { identifier } = await createSession(root, { title: 'Cart', requirements: 'Change the cart limit.', targetPath: 'lib/cart.dart' });
@@ -34,7 +38,7 @@ async function withSession(action, { generic = false, mode = 'alter' } = {}) {
   }
 }
 
-function validReport(identifier) {
+function validReport(identifier: string): ReportInput {
   return {
     identifier,
     standards: decisions(),
@@ -47,10 +51,10 @@ function validReport(identifier) {
 }
 
 test('accepts a complete Full report, persists it, and suggests plan compilation', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     const input = validReport(identifier);
     input.standards[0] = { id: 'happy-typical', status: 'covered', existingTests: [ref('cart accepts')] };
-    const result = await submitCoverageReport(root, input);
+    const result = view(await submitCoverageReport(root, input));
     assert.equal(result.accepted, true);
     assert.match(result.nextStep, /suggest_additional_tests/);
     assert.equal(result.report.standards[0].resolution, 'covered');
@@ -59,7 +63,7 @@ test('accepts a complete Full report, persists it, and suggests plan compilation
 });
 
 test('accepts partial gap with enough proposals and missing with one, but rejects missing details', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     const session = await loadSession(root, identifier);
     session.state.tags = ['number'];
     await saveSession(root, identifier, session);
@@ -69,21 +73,21 @@ test('accepts partial gap with enough proposals and missing with one, but reject
     input.standards[index] = { id: 'boundary-numeric-limits', status: 'covered', existingTests: [ref('cart accepts')], proposedTests: [proposal('lower edge'), proposal('upper edge')] };
     const missing = input.standards.findIndex((entry) => entry.id === 'boundary-numeric-sign');
     input.standards[missing] = { id: 'boundary-numeric-sign', status: 'missing', proposedTests: [proposal('negative input')] };
-    const accepted = await submitCoverageReport(root, input);
+    const accepted = view(await submitCoverageReport(root, input));
     assert.equal(accepted.accepted, true);
     assert.equal(accepted.report.standards[index].resolution, 'partial');
-    input.standards[index].proposedTests.pop();
-    input.standards[missing].proposedTests[0].input = ' ';
-    const rejected = await submitCoverageReport(root, input);
+    input.standards[index]!.proposedTests!.pop();
+    input.standards[missing]!.proposedTests![0]!.input = ' ';
+    const rejected = view(await submitCoverageReport(root, input));
     assert.equal(rejected.accepted, false);
     assert.match(rejected.corrections.join(' '), /Propose 2 concrete test/);
     assert.match(rejected.corrections.join(' '), /nonblank input/);
-    assert.equal((await loadSession(root, identifier)).state.coverageReport.standards[index].resolution, 'partial');
+    assert.equal((await loadSession(root, identifier)).state.coverageReport?.standards[index]?.resolution, 'partial');
   });
 });
 
 test('collects corrections for incomplete, duplicate, unknown, dishonest, and incomplete impact entries', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     const input = validReport(identifier);
     input.standards = [
       { id: 'happy-typical', status: 'covered', existingTests: [ref('absent'), ref('absent')] },
@@ -92,7 +96,7 @@ test('collects corrections for incomplete, duplicate, unknown, dishonest, and in
     ];
     input.requirementTests = [proposal('cart accepts'), proposal('cart accepts')];
     input.impact = [{ test: ref('cart accepts'), status: 'unaffected', reason: '' }];
-    const result = await submitCoverageReport(root, input);
+    const result = view(await submitCoverageReport(root, input));
     assert.equal(result.accepted, false);
     const message = result.corrections.join('\n');
     for (const expected of ['has 2 entries', 'has no entry', 'not-in-catalog', 'not found', 'more than once', 'collides with existing', 'repeats proposed', 'cart rejects', 'needs a reason']) {
@@ -103,26 +107,26 @@ test('collects corrections for incomplete, duplicate, unknown, dishonest, and in
 });
 
 test('Generic references are checked in snapshots with a reduced-guarantee note', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     const input = validReport(identifier);
-    input.requirementTests[0].filePath = 'test/cart_test.dart';
+    input.requirementTests[0]!.filePath = 'test/cart_test.dart';
     input.standards[0] = { id: 'happy-typical', status: 'covered', existingTests: [ref('cart accepts')] };
-    const result = await submitCoverageReport(root, input);
+    const result = view(await submitCoverageReport(root, input));
     assert.equal(result.accepted, true);
     assert.match(result.note, /completeness cannot be proven/);
-    input.standards[0].existingTests = [ref('made up')];
-    const rejected = await submitCoverageReport(root, input);
+    input.standards[0]!.existingTests = [ref('made up')];
+    const rejected = view(await submitCoverageReport(root, input));
     assert.match(rejected.corrections.join(' '), /saved snapshot/);
   }, { generic: true });
 });
 
 test('rejects missing proposals, unjustified waivers, and duplicate or unreferenced impact entries', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     const input = validReport(identifier);
     input.standards[0] = { id: 'happy-typical', status: 'missing', proposedTests: [] };
     input.standards[1] = { id: 'happy-requirement-traceability', status: 'not-applicable', reason: ' ' };
     input.impact.push({ test: ref('cart accepts'), status: 'needs-modification', reason: 'changed' });
-    const rejected = await submitCoverageReport(root, input);
+    const rejected = view(await submitCoverageReport(root, input));
     const message = rejected.corrections.join('\n');
     assert.match(message, /Propose at least one test/);
     assert.match(message, /human-readable reason/);
@@ -132,41 +136,41 @@ test('rejects missing proposals, unjustified waivers, and duplicate or unreferen
 });
 
 test('new mode accepts no impact inventory and rejects impact entries', async () => {
-  await withSession(async (root, identifier) => {
-    const input = { identifier, standards: decisions(), requirementTests: [proposal('new test')], impact: [] };
+  await withSession(async (root: string, identifier: string) => {
+    const input: ReportInput = { identifier, standards: decisions(), requirementTests: [proposal('new test')], impact: [] };
     assert.equal((await submitCoverageReport(root, input)).accepted, true);
     input.impact.push({ test: ref('cart accepts'), status: 'unaffected', reason: 'no change' });
-    const rejected = await submitCoverageReport(root, input);
+    const rejected = view(await submitCoverageReport(root, input));
     assert.match(rejected.corrections.join(' '), /new-mode session/);
   }, { mode: 'new' });
 });
 
 test('tag changes invalidate an accepted report; registered tool enforces the phase', async () => {
-  await withSession(async (root, identifier) => {
+  await withSession(async (root: string, identifier: string) => {
     const server = new McpServer({ name: 'coverage-test', version: '1.0.0' });
     registerSubmitCoverageReportTool(server, root);
     registerGetApplicableStandardsTool(server, root);
-    const submit = server._registeredTools.submit_coverage_report.handler;
-    const standards = server._registeredTools.get_applicable_standards.handler;
+    const submit = registeredTool(server, 'submit_coverage_report').handler;
+    const standards = registeredTool(server, 'get_applicable_standards').handler;
     const accepted = await submit(validReport(identifier));
     assert.equal(accepted.isError, undefined);
     await standards({ identifier, tags: ['number'] });
     assert.equal((await loadSession(root, identifier)).state.coverageReport, null);
     const incomplete = await submit(validReport(identifier));
     assert.equal(incomplete.isError, true);
-    assert.match(incomplete.content[0].text, /boundary-numeric-limits.*has no entry/);
+    assert.match(incomplete.content[0]!.text, /boundary-numeric-limits.*has no entry/);
     const session = await loadSession(root, identifier);
     session.state.phase = 'approval';
     await saveSession(root, identifier, session);
     const outOfPhase = await submit(validReport(identifier));
     assert.equal(outOfPhase.isError, true);
-    assert.match(outOfPhase.content[0].text, /only allowed in propose/);
+    assert.match(outOfPhase.content[0]!.text, /only allowed in propose/);
   });
 });
 
 test('schema errors retain the session phase and leave the report unchanged', async () => {
-  await withSession(async (root, identifier) => {
-    const result = await submitCoverageReport(root, { identifier, standards: 'invalid' });
+  await withSession(async (root: string, identifier: string) => {
+    const result = view(await submitCoverageReport(root, { identifier, standards: 'invalid' }));
     assert.equal(result.accepted, false);
     assert.equal(result.currentPhase, 'propose');
     assert.ok(result.corrections.length >= 1);

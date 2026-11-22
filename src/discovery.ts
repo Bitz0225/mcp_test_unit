@@ -1,13 +1,14 @@
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
-import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { extname, isAbsolute, relative, resolve } from 'node:path';
 import * as z from 'zod/v4';
-import { detectDartProject, listDartTestFiles } from './testRunner/adapter.js';
+import { detectDartProject, listDartTestFiles, supportedFramework } from './testRunner/adapter.js';
 import { runDartTests, runGenericTests } from './testRunner/run.js';
-import type { TestCaseResult, TestRunResult } from './testRunner/types.js';
-import { loadSession, saveSession, type SessionRecord } from './sessionStore.js';
+import type { HumanConfirmedCommand, TestCaseResult, TestRunResult } from './testRunner/types.js';
+import { EXIT_CODE_NOTE, identifierSchema, loadSession, phaseError, reducedNote, saveSession } from './sessionStore.js';
+import { fileKey, within } from './paths.js';
+import type { Configuration } from './sessionSchema.js';
 import { askConfirmation, type HandlerContext } from './humanDecision.js';
 
-export const identifierSchema = z.object({ identifier: z.string().regex(/^[a-z0-9_]+$/) });
 export const configureInputSchema = identifierSchema.extend({
   language: z.string().trim().min(1),
   framework: z.string().trim().min(1),
@@ -16,36 +17,12 @@ export const configureInputSchema = identifierSchema.extend({
   testFileSuffix: z.string().trim().min(2).regex(/^[^\\/*?<>|:\x00-\x1f]+$/).optional(),
 });
 
-type Configuration = {
-  status: 'resolved' | 'ambiguous' | 'needs-input';
-  language?: string;
-  framework?: string;
-  testDirectory?: string;
-  baseCommand?: { executable: string; args: string[]; source?: 'human-confirmed' };
-  guarantees?: 'full' | 'reduced';
-  evidence?: string[];
-  candidates?: string[];
-  testFileSuffix?: string;
-};
-
-function config(session: SessionRecord): Configuration {
-  return session.state.configuration as Configuration;
-}
-
-function phaseError(session: SessionRecord, tool: string): Error {
-  return new Error(`Session is in ${session.state.phase}. ${tool} is only allowed in discover. Next: ${session.summary.nextStep}`);
-}
-
-function inside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
-}
 
 async function checkedPath(root: string, value: string, directory: boolean): Promise<string> {
   if (isAbsolute(value) || value.includes('..') || /^[a-z]:/i.test(value)) throw new Error('Path must be relative and inside the project root.');
   const canonicalRoot = await realpath(root);
   const candidate = await realpath(resolve(canonicalRoot, value));
-  if (!inside(canonicalRoot, candidate)) throw new Error('Path resolves outside the project root.');
+  if (!within(canonicalRoot, candidate)) throw new Error('Path resolves outside the project root.');
   const details = await lstat(candidate);
   if (directory ? !details.isDirectory() : !details.isFile()) throw new Error(`Expected an existing ${directory ? 'directory' : 'file'} inside the project root.`);
   return candidate;
@@ -77,19 +54,25 @@ export function runtimeUnitNames(tests: TestCaseResult[], filePath: string): str
   return [...new Set(tests.filter((test) =>
     !test.outOfScope &&
     !/^loading\s+.+_test\.dart$/i.test(test.name) &&
-    test.filePath?.replace(/\\/g, '/').toLowerCase() === filePath.replace(/\\/g, '/').toLowerCase(),
+    test.filePath !== undefined && fileKey(test.filePath) === fileKey(filePath),
   ).map((test) => test.name))].sort();
 }
 
-export async function findRelatedTests(projectRoot: string, identifier: string): Promise<object> {
+/** The human-confirmed Generic base command; configure_session always records it for Generic mode. */
+export function confirmedCommand(configuration: Configuration): HumanConfirmedCommand {
+  if (!configuration.baseCommand) throw new Error('Generic mode needs the human-confirmed base command. Call configure_session.');
+  return { executable: configuration.baseCommand.executable, args: configuration.baseCommand.args, source: 'human-confirmed' };
+}
+
+export async function findRelatedTests(projectRoot: string, identifier: string) {
   const session = await loadSession(projectRoot, identifier);
-  if (session.state.phase !== 'discover') throw phaseError(session, 'find_related_tests');
+  if (session.state.phase !== 'discover') throw phaseError(session, 'find_related_tests', 'discover');
   const root = await realpath(projectRoot);
   const target = await checkedPath(root, session.state.target.path, false);
   const dart = await detectDartProject(root);
   const hint = session.state.target.frameworkHint?.toLowerCase();
   const languageHint = session.state.target.languageHint?.toLowerCase();
-  let configuration = config(session);
+  let configuration: Configuration = session.state.configuration;
   if (configuration.evidence?.includes('human-provided configuration')) {
     await checkedPath(root, configuration.testDirectory!, true);
   } else if (dart && extname(target).toLowerCase() === '.dart' && (!hint || hint === dart.framework) && (!languageHint || languageHint === 'dart')) {
@@ -114,7 +97,7 @@ export async function findRelatedTests(projectRoot: string, identifier: string):
     const mirror = `test/${targetRel.replace(/^lib\//i, '').replace(/\.dart$/i, '_test.dart')}`.toLowerCase();
     for (const file of files) {
       const canonical = await realpath(file);
-      if (!inside(root, canonical) || !inside(testDir, canonical)) continue;
+      if (!within(root, canonical) || !within(testDir, canonical)) continue;
       const path = relativePath(root, canonical);
       const source = await readFile(canonical, 'utf8');
       const isMirror = path.toLowerCase() === mirror;
@@ -133,13 +116,13 @@ export async function findRelatedTests(projectRoot: string, identifier: string):
   session.state.discoveryComplete = configuration.status === 'resolved';
   session.snapshots = snapshots;
   await saveSession(root, identifier, session);
-  return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, configuration, mode: session.state.mode, relatedTests: related, ...(configuration.guarantees === 'reduced' ? { note: 'Reduced guarantees: test names and failure classification require AI review.' } : {}) };
+  return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, configuration, mode: session.state.mode, relatedTests: related, ...reducedNote(session, 'Reduced guarantees: test names and failure classification require AI review.') };
 }
 
-export async function configureSession(projectRoot: string, raw: unknown, ctx?: HandlerContext): Promise<object> {
+export async function configureSession(projectRoot: string, raw: unknown, ctx?: HandlerContext) {
   const input = configureInputSchema.parse(raw);
   const session = await loadSession(projectRoot, input.identifier);
-  if (session.state.phase !== 'discover') throw phaseError(session, 'configure_session');
+  if (session.state.phase !== 'discover') throw phaseError(session, 'configure_session', 'discover');
   const root = await realpath(projectRoot);
   const testDirectory = await checkedPath(root, input.testDirectory, true);
   if (extname(input.baseCommand.executable) === '.sh' || input.baseCommand.executable.includes('\0') || input.baseCommand.args.some((arg) => arg.includes('\0'))) throw new Error('Base command contains an unsupported executable or argument. Ask the human for a safe test command.');
@@ -160,21 +143,21 @@ export async function configureSession(projectRoot: string, raw: unknown, ctx?: 
   };
   session.state.discoveryComplete = false;
   await saveSession(root, input.identifier, session);
-  return { currentPhase: session.state.phase, nextStep: 'Call find_related_tests to scan with the confirmed configuration.', configuration: session.state.configuration, ...(full ? {} : { note: 'Reduced guarantees: Generic mode uses exit-code results and cannot run a single test.' }) };
+  return { currentPhase: session.state.phase, nextStep: 'Call find_related_tests to scan with the confirmed configuration.', configuration: session.state.configuration, ...(full ? {} : { note: EXIT_CODE_NOTE }) };
 }
 
-export async function runBaseline(projectRoot: string, identifier: string): Promise<object> {
+export async function runBaseline(projectRoot: string, identifier: string) {
   const session = await loadSession(projectRoot, identifier);
-  if (session.state.phase !== 'discover') throw phaseError(session, 'run_tests');
-  const configuration = config(session);
+  if (session.state.phase !== 'discover') throw phaseError(session, 'run_tests', 'discover');
+  const configuration = session.state.configuration;
   if (!session.state.discoveryComplete || configuration.status !== 'resolved') throw new Error('Discovery and configuration must be resolved first. Next: call find_related_tests or configure_session.');
   if (session.state.baseline) throw new Error('The whole-suite baseline is already recorded. Next: continue the discovery workflow.');
   const root = await realpath(projectRoot);
   const result: TestRunResult = configuration.guarantees === 'full'
-    ? await runDartTests({ framework: configuration.framework as 'dart' | 'flutter', projectRoot: root, testDirectory: await checkedPath(root, configuration.testDirectory!, true) })
-    : await runGenericTests(root, { ...configuration.baseCommand!, source: 'human-confirmed' });
+    ? await runDartTests({ framework: supportedFramework(configuration.framework), projectRoot: root, testDirectory: await checkedPath(root, configuration.testDirectory!, true) })
+    : await runGenericTests(root, confirmedCommand(configuration));
   if (result.timedOut || result.exitCode === null || (configuration.guarantees === 'full' && (!result.tests.length || result.errors.some((error) => /Unrecognized test-runner output|JSON test stream ended/.test(error))))) throw new Error(`Baseline could not be understood or completed: ${result.errors.join('; ') || 'runner timed out or did not return test results'}. Fix the test runner and call run_tests again.`);
-  const related = session.state.relatedTests as { filePath: string; testNames: string[] }[];
+  const related = session.state.relatedTests ?? [];
   if (configuration.guarantees === 'full') {
     for (const entry of related) {
       const runtime = runtimeUnitNames(result.tests, entry.filePath);
@@ -186,5 +169,5 @@ export async function runBaseline(projectRoot: string, identifier: string): Prom
   session.state.relatedTests = related;
   session.state.phase = 'propose';
   await saveSession(root, identifier, session);
-  return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, baseline: result, relatedTests: related, ...(configuration.guarantees === 'reduced' ? { note: 'Reduced guarantees: Generic mode reports exit code only.' } : {}) };
+  return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, baseline: result, relatedTests: related, ...reducedNote(session, 'Reduced guarantees: Generic mode reports exit code only.') };
 }

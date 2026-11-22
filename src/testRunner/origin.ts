@@ -1,4 +1,4 @@
-import { fileKey } from '../testProtection.js';
+import { fileKey } from '../paths.js';
 
 const FRAME = /((?:package:\S+|file:\/\/\S+|\S+)\.dart)(?::|\s)\s*\d+:\d+/;
 

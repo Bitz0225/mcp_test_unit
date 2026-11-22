@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerCreateSessionTool } from '../src/tools/createSession.ts';
 import { registerGetStatusTool } from '../src/tools/getStatus.ts';
+import { registeredTool } from './helpers.ts';
 
-async function withProject(action) {
+async function withProject(action: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-session-tools-'));
   try {
     await action(root);
@@ -16,14 +17,14 @@ async function withProject(action) {
   }
 }
 
-function captureTool(register, root, name) {
+function captureTool(register: (server: McpServer, root: string) => void, root: string, name: string) {
   const server = new McpServer({ name: 'session-test', version: '1.0.0' });
   register(server, root);
-  return server._registeredTools[name];
+  return registeredTool(server, name);
 }
 
 test('registers create_session and get_status with working handlers', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const createTool = captureTool(registerCreateSessionTool, root, 'create_session');
     assert.ok(createTool);
     const created = await createTool.handler({

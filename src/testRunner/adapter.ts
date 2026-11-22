@@ -1,8 +1,15 @@
 import { readFile, readdir, realpath } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { within } from '../paths.js';
 import type { TestCommand, TestScope } from './types.js';
 
 export type SupportedFramework = 'dart' | 'flutter';
+
+/** Narrows a configured framework name; Full mode is only resolved for dart or flutter. */
+export function supportedFramework(framework: string | undefined): SupportedFramework {
+  if (framework !== 'dart' && framework !== 'flutter') throw new Error(`Full mode needs framework dart or flutter, not ${framework}.`);
+  return framework;
+}
 
 export interface DartProject {
   framework: SupportedFramework;
@@ -79,12 +86,7 @@ async function checkedTestPath(project: DartProject, filePath: string): Promise<
     throw new Error('Test file must exist inside the project test directory.');
   }
 
-  const fromRoot = relative(root, target);
-  const fromTests = relative(testDirectory, target);
-  if (
-    isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) ||
-    isAbsolute(fromTests) || fromTests === '..' || fromTests.startsWith(`..${sep}`)
-  ) {
+  if (!within(root, target) || !within(testDirectory, target)) {
     throw new Error('Test file must be inside the project test directory.');
   }
   return relative(root, target);

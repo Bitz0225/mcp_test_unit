@@ -1,45 +1,20 @@
-import * as z from 'zod/v4';
-import { loadSession, saveSession } from './sessionStore.js';
+import { identifierSchema, loadSession, phaseError, reducedNote, saveSession, NAMES_NOTE, type SessionRecord } from './sessionStore.js';
 import { selectStandards } from './standardsCatalog.js';
+import { fileKey, isNormalizedPathUnder, testIdentity, snapshotKey } from './paths.js';
+import type { CoverageReport, PlanBehavior } from './sessionSchema.js';
+import { completeSession } from './sessionCleanup.js';
+import { widgetWarnings } from './testRunner/widgets.js';
+import { readTestSnapshot } from './testProtection.js';
+import { askApproval, type HandlerContext, type HumanDecision } from './humanDecision.js';
 
-export const planIdentifierSchema = z.object({ identifier: z.string().regex(/^[a-z0-9_]+$/) });
+export type { PlanBehavior };
 
-const testSchema = z.object({ name: z.string(), input: z.string(), expectedOutcome: z.string(), filePath: z.string().optional() });
-const testReferenceSchema = z.object({ filePath: z.string(), name: z.string() });
-const plannedAddTestSchema = z.strictObject({ name: z.string(), input: z.string(), expectedOutcome: z.string() });
-const plannedModifyTestSchema = z.strictObject({ name: z.string() });
-const reportSchema = z.object({
-  standards: z.array(z.object({
-    id: z.string(), status: z.enum(['covered', 'missing', 'not-applicable']),
-    existingTests: z.array(testReferenceSchema).optional(), proposedTests: z.array(testSchema).optional(),
-    reason: z.string().optional(), resolution: z.enum(['covered', 'partial', 'missing', 'not-applicable']),
-  })),
-  requirementTests: z.array(testSchema),
-  impact: z.array(z.object({
-    test: testReferenceSchema, status: z.enum(['unaffected', 'needs-modification']),
-    reason: z.string(), requirementReference: z.string().optional(),
-  })),
-});
+type ProposedTest = CoverageReport['requirementTests'][number];
 
-export type PlanBehavior =
-  | { id?: string; filePath: string; kind: 'add'; source: { type: 'standard'; id: string } | { type: 'requirement' } | { type: 'amendment'; requirementReference: string }; test: z.infer<typeof plannedAddTestSchema>; reason?: string }
-  | { id?: string; filePath: string; kind: 'modify' | 'repair'; source: { type: 'impact' | 'amendment'; requirementReference: string }; test: z.infer<typeof plannedModifyTestSchema>; reason: string };
-
-export const planBehaviorSchema = z.discriminatedUnion('kind', [
-  z.object({ id: z.string().optional(), filePath: z.string(), kind: z.literal('add'), reason: z.string().optional(), source: z.discriminatedUnion('type', [
-    z.object({ type: z.literal('standard'), id: z.string() }),
-    z.object({ type: z.literal('requirement') }),
-    z.object({ type: z.literal('amendment'), requirementReference: z.string() }),
-  ]), test: plannedAddTestSchema }),
-  z.object({ id: z.string().optional(), filePath: z.string(), kind: z.enum(['modify', 'repair']), source: z.object({
-    type: z.enum(['impact', 'amendment']), requirementReference: z.string(),
-  }), test: plannedModifyTestSchema, reason: z.string() }),
-]);
-
-export function validateEditedPlan(reportRaw: unknown, plan: PlanBehavior[], relatedTests: { filePath: string; testNames: string[] }[], tags: string[], generic: boolean, snapshots: Record<string, string | null>, testDirectory = 'test', testFileSuffix?: string): string[] {
-  const report = reportSchema.parse(reportRaw);
+export function validateEditedPlan(report: CoverageReport | null, plan: PlanBehavior[], relatedTests: { filePath: string; testNames: string[] }[], tags: string[], generic: boolean, snapshots: Record<string, string | null>, testDirectory = 'test', testFileSuffix?: string): string[] {
+  if (!report) throw new Error('No accepted coverage report. Call submit_coverage_report before approving a plan.');
   const corrections: string[] = [];
-  const existingKeys = new Set(relatedTests.flatMap((file) => file.testNames.map((name) => `${file.filePath.replace(/\\/g, '/').toLowerCase()}\0${name}`)));
+  const existingKeys = new Set(relatedTests.flatMap((file) => file.testNames.map((name) => testIdentity(file.filePath, name))));
   const existingNames = new Set(relatedTests.flatMap((file) => file.testNames));
   const proposedNames = new Set<string>();
   const standardCounts = new Map<string, number>();
@@ -47,14 +22,14 @@ export function validateEditedPlan(reportRaw: unknown, plan: PlanBehavior[], rel
   const standards = new Map(report.standards.map((entry) => [entry.id, entry]));
   const catalog = new Map(selectStandards(tags).standards.map((entry) => [entry.id, entry]));
   const requiredModifications = new Map(report.impact.filter((item) => item.status === 'needs-modification').map((item) => [
-    `${item.test.filePath.replace(/\\/g, '/').toLowerCase()}\0${item.test.name}`, item,
+    testIdentity(item.test.filePath, item.test.name), item,
   ]));
   for (const [index, behavior] of plan.entries()) {
     const label = `Behavior ${index + 1}`;
     if (behavior.kind === 'repair' || behavior.source.type === 'amendment') corrections.push(`${label} amendment behaviors require amend_plan after initial approval.`);
     const path = behavior.filePath.replace(/\\/g, '/');
     const directory = testDirectory.replace(/\\/g, '/').replace(/\/$/, '');
-    if (path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').some((part) => !part || part === '.' || part === '..') || !path.toLowerCase().startsWith(`${directory.toLowerCase()}/`)) {
+    if (!isNormalizedPathUnder(path, directory)) {
       corrections.push(`${label} filePath must be a normalized relative path inside ${directory}.`);
     }
     if (generic && behavior.kind === 'add' && !relatedTests.some((entry) => entry.filePath.toLowerCase() === path.toLowerCase()) && (!testFileSuffix || !path.toLowerCase().endsWith(testFileSuffix.toLowerCase()))) corrections.push(`${label} new Generic test file must match testFileSuffix or be a discovered test file.`);
@@ -75,7 +50,7 @@ export function validateEditedPlan(reportRaw: unknown, plan: PlanBehavior[], rel
         standardCounts.set(behavior.source.id, (standardCounts.get(behavior.source.id) ?? 0) + 1);
       }
     } else {
-      const key = `${path.toLowerCase()}\0${behavior.test.name}`;
+      const key = testIdentity(path, behavior.test.name);
       const impact = requiredModifications.get(key);
       if ((!generic && !existingKeys.has(key)) || !impact) corrections.push(`${label} modifies a test not marked needs-modification in the accepted impact assessment.`);
       if (!behavior.reason.trim() || !behavior.source.requirementReference.trim()) corrections.push(`${label} needs a reason and requirement reference.`);
@@ -83,7 +58,7 @@ export function validateEditedPlan(reportRaw: unknown, plan: PlanBehavior[], rel
     }
   }
   for (const standard of report.standards) {
-    const minimum = standard.resolution === 'partial' ? Math.max(0, (catalog.get(standard.id)?.minCount ?? 0) - new Set((standard.existingTests ?? []).map((ref) => `${ref.filePath.replace(/\\/g, '/').toLowerCase()}\0${ref.name}`)).size)
+    const minimum = standard.resolution === 'partial' ? Math.max(0, (catalog.get(standard.id)?.minCount ?? 0) - new Set((standard.existingTests ?? []).map((ref) => testIdentity(ref.filePath, ref.name))).size)
       : standard.resolution === 'missing' ? 1 : 0;
     if ((standardCounts.get(standard.id) ?? 0) < minimum) corrections.push(`Standard "${standard.id}" still needs ${minimum} proposed test(s) in the approved plan.`);
   }
@@ -94,21 +69,21 @@ export function validateEditedPlan(reportRaw: unknown, plan: PlanBehavior[], rel
   return corrections;
 }
 
-export async function suggestAdditionalTests(projectRoot: string, raw: unknown): Promise<object> {
-  const { identifier } = planIdentifierSchema.parse(raw);
+export async function suggestAdditionalTests(projectRoot: string, raw: unknown) {
+  const { identifier } = identifierSchema.parse(raw);
   const session = await loadSession(projectRoot, identifier);
-  if (session.state.phase !== 'propose') throw new Error(`Session is in ${session.state.phase}. suggest_additional_tests is only allowed in propose. Next: ${session.summary.nextStep}`);
-  if (!session.state.coverageReport) throw new Error('No accepted coverage report. Call submit_coverage_report before suggest_additional_tests.');
-  const report = reportSchema.parse(session.state.coverageReport);
-  const generic = (session.state.configuration as { guarantees?: string }).guarantees === 'reduced';
-  const testDirectory = (session.state.configuration as { testDirectory?: string }).testDirectory ?? 'test';
-  const proposedPath = (test: z.infer<typeof testSchema>): string => {
+  if (session.state.phase !== 'propose') throw phaseError(session, 'suggest_additional_tests', 'propose');
+  const report = session.state.coverageReport;
+  if (!report) throw new Error('No accepted coverage report. Call submit_coverage_report before suggest_additional_tests.');
+  const generic = session.state.configuration.guarantees === 'reduced';
+  const testDirectory = session.state.configuration.testDirectory ?? 'test';
+  const proposedPath = (test: ProposedTest): string => {
     if (test.filePath) return test.filePath.replace(/\\/g, '/');
     if (generic) throw new Error(`Generic proposed test "${test.name}" needs an explicit filePath. Resubmit the coverage report.`);
     const target = session.state.target.path.replace(/\\/g, '/').replace(/^lib\//i, '').replace(/\.dart$/i, '');
     return `${testDirectory}/${target}_test.dart`;
   };
-  const plannedTest = ({ name, input, expectedOutcome }: z.infer<typeof testSchema>) => ({ name, input, expectedOutcome });
+  const plannedTest = ({ name, input, expectedOutcome }: ProposedTest) => ({ name, input, expectedOutcome });
   const behaviors: PlanBehavior[] = [
     ...report.standards.flatMap((standard) => (standard.proposedTests ?? []).map((test) => ({
       kind: 'add' as const, source: { type: 'standard' as const, id: standard.id }, filePath: proposedPath(test), test: plannedTest(test),
@@ -120,7 +95,7 @@ export async function suggestAdditionalTests(projectRoot: string, raw: unknown):
       test: { name: item.test.name }, filePath: item.test.filePath, reason: item.reason,
     })),
   ].map((behavior, index) => ({ ...behavior, id: `b${index + 1}` }));
-  session.state.plan = behaviors;
+  session.state.draftPlan = behaviors;
   session.state.planLocked = false;
   session.state.phase = 'approval';
   await saveSession(projectRoot, identifier, session);
@@ -133,7 +108,87 @@ export async function suggestAdditionalTests(projectRoot: string, raw: unknown):
       impact: report.impact,
       behaviors,
     },
-    ...((session.state.configuration as { guarantees?: string }).guarantees === 'reduced'
-      ? { note: 'Reduced guarantees: Generic test names are checked in saved file text; completeness cannot be proven.' } : {}),
+    ...reducedNote(session, NAMES_NOTE),
+  };
+}
+
+/** Approved copy of a behavior with its stable ID; an add keeps exactly name, input and expected outcome. */
+export function withId(behavior: PlanBehavior, id: string): PlanBehavior & { id: string } {
+  if (behavior.kind !== 'add') return { ...behavior, id, test: { name: behavior.test.name } };
+  const { name, input, expectedOutcome } = behavior.test;
+  return { ...behavior, id, test: { name, input, expectedOutcome } };
+}
+
+/** Loads a session in `approval` and collects the human's decision on the draft plan or pending amendment. */
+export async function askPlanDecision(
+  root: string,
+  raw: unknown,
+  ctx: HandlerContext,
+): Promise<{ identifier: string; session: SessionRecord; human: HumanDecision }> {
+  const { identifier } = identifierSchema.parse(raw);
+  const session = await loadSession(root, identifier);
+  if (session.state.phase !== 'approval') throw phaseError(session, 'approve_plan', 'approval');
+  const amendment = session.state.amendment;
+  const view = (amendment ? amendment.proposed : session.state.draftPlan)
+    .map((item) => `- ${item.kind} ${item.filePath} :: ${item.test.name}`)
+    .join('\n') || '(no behaviors)';
+  const title = amendment ? 'Approve or reject this plan amendment' : 'Approve or reject this test plan';
+  const human = await askApproval(ctx, `${title} for ${identifier}:\n\n${view}`);
+  return { identifier, session, human };
+}
+
+/** Records the human's decision on the initial draft plan. Approval snapshots every bound file and assigns stable IDs. */
+export async function decidePlan(root: string, identifier: string, session: SessionRecord, human: HumanDecision) {
+  const { decision } = human;
+  if (decision === 'reject') {
+    session.state.coverageReport = null;
+    session.state.draftPlan = [];
+    session.state.planLocked = false;
+    session.state.phase = 'propose';
+  } else {
+    const plan = session.state.draftPlan;
+    const configuration = session.state.configuration;
+    const corrections = validateEditedPlan(
+      session.state.coverageReport, plan,
+      session.state.relatedTests ?? [],
+      session.state.tags,
+      configuration.guarantees === 'reduced',
+      session.snapshots,
+      configuration.testDirectory ?? 'test',
+      configuration.testFileSuffix,
+    );
+    if (corrections.length) return {
+      error: 'The plan does not satisfy the accepted coverage report.', corrections,
+      currentPhase: session.state.phase,
+      nextStep: 'The human may reject the plan; then resubmit the coverage report.',
+      ...reducedNote(session, NAMES_NOTE),
+    };
+    const snapshots = { ...session.snapshots };
+    const directory = configuration.testDirectory ?? 'test';
+    const captured = new Set<string>();
+    for (const behavior of plan) {
+      const normalized = fileKey(behavior.filePath);
+      if (captured.has(normalized)) continue;
+      const key = snapshotKey(snapshots, behavior.filePath) ?? behavior.filePath;
+      snapshots[key] = await readTestSnapshot(root, directory, behavior.filePath);
+      captured.add(normalized);
+    }
+    const approved = plan.map((behavior, index) => withId(behavior, `b${index + 1}`));
+    session.snapshots = snapshots;
+    session.state.draftPlan = [];
+    session.state.behaviors = approved.map((behavior) => ({ ...behavior, status: 'pending' as const }));
+    session.state.planLocked = true;
+    session.state.phase = approved.length ? 'ready' : 'done';
+  }
+  session.state.approval = { decision, ...(human.comment ? { comment: human.comment } : {}) };
+  await saveSession(root, identifier, session);
+  const baselineWarnings = widgetWarnings(session.state.baseline?.warnings ?? []);
+  const completion = session.state.phase === 'done' ? await completeSession(root, identifier, session, baselineWarnings) : {};
+  return {
+    currentPhase: session.summary.phase, nextStep: session.summary.nextStep,
+    decision, ...(human.comment ? { comment: human.comment } : {}), planLocked: session.state.planLocked,
+    behaviors: session.state.behaviors,
+    ...completion,
+    ...reducedNote(session, NAMES_NOTE),
   };
 }

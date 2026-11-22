@@ -3,7 +3,9 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { additionOnly, checkedTestFile, compareReference, fileKey, readTestSnapshot, unchanged } from '../src/testProtection.ts';
+import type { TestCaseResult, TestRunResult } from '../src/testRunner/types.ts';
+import { additionOnly, checkedTestFile, compareReference, readTestSnapshot, unchanged } from '../src/testProtection.ts';
+import { fileKey } from '../src/paths.ts';
 
 test('addition-only compares normalized lines and rejects edits or deletions', () => {
   assert.equal(additionOnly('one\r\ntwo\r\n', 'one\ninserted\ntwo\n'), true);
@@ -27,7 +29,7 @@ test('bound test paths reject traversal and symlinks; missing files have absent 
       await symlink(join(root, 'outside'), join(root, 'test', 'link'), 'junction');
       await assert.rejects(checkedTestFile(root, 'test', 'test/link/value.test.js', true), /not a regular directory/);
     } catch (error) {
-      if (error.code !== 'EPERM') throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
     }
     await writeFile(join(root, 'test', 'existing.test.js'), 'test');
     assert.equal(await readTestSnapshot(root, 'test', 'test/existing.test.js'), 'test');
@@ -37,16 +39,17 @@ test('bound test paths reject traversal and symlinks; missing files have absent 
 });
 
 test('reference comparison ignores pre-existing failure and catches new failure, skip, and disappearance', () => {
-  const item = (name, status) => ({ filePath: 'test/case_test.dart', name, status });
-  const prior = { tests: [item('passing', 'passed'), item('old failure', 'failed'), item('skipped', 'skipped')] };
-  const now = { tests: [item('passing', 'skipped'), item('old failure', 'failed'), item('new failure', 'failed')] };
+  const item = (name: string, status: TestCaseResult['status']): TestCaseResult => ({ filePath: 'test/case_test.dart', name, status });
+  const run = (tests: TestCaseResult[]): TestRunResult => ({ framework: 'dart', guarantees: 'full', exitCode: 1, timedOut: false, durationMs: 0, tests, errors: [], warnings: [] });
+  const prior = run([item('passing', 'passed'), item('old failure', 'failed'), item('skipped', 'skipped')]);
+  const now = run([item('passing', 'skipped'), item('old failure', 'failed'), item('new failure', 'failed')]);
   assert.deepEqual(compareReference(prior, now), [
     'passing: previously passed, now skipped',
     'new failure: new failing test',
   ]);
-  assert.deepEqual(compareReference(prior, { tests: [item('old failure', 'failed')] }), ['passing: previously passed, now missing']);
-  assert.deepEqual(compareReference(prior, { tests: [...prior.tests, { ...item('widget', 'failed'), outOfScope: true }] }), []);
-  assert.deepEqual(compareReference(prior, { tests: [...prior.tests, { filePath: 'test/other_test.dart', name: 'active', status: 'failed' }] }, { filePath: 'test/active_test.dart', name: 'active' }), ['active: new failing test']);
+  assert.deepEqual(compareReference(prior, run([item('old failure', 'failed')])), ['passing: previously passed, now missing']);
+  assert.deepEqual(compareReference(prior, run([...prior.tests, { ...item('widget', 'failed'), outOfScope: true }])), []);
+  assert.deepEqual(compareReference(prior, run([...prior.tests, { filePath: 'test/other_test.dart', name: 'active', status: 'failed' }]), { filePath: 'test/active_test.dart', name: 'active' }), ['active: new failing test']);
 });
 
 test('a leading byte-order mark is not a content change', () => {

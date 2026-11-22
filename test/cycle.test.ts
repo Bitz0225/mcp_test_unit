@@ -5,11 +5,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
 import { runGenericTests } from '../src/testRunner/run.ts';
-import { startCycle, writeTestFile, verifyRed, verifyGreen, verifyRefactor, runSessionTests } from '../src/cycle.ts';
+import { startCycle } from '../src/cycle/start.ts';
+import { writeTestFile } from '../src/cycle/write.ts';
+import { verifyRed } from '../src/cycle/red.ts';
+import { verifyGreen } from '../src/cycle/green.ts';
+import { verifyRefactor } from '../src/cycle/refactor.ts';
+import { runSessionTests } from '../src/cycle/run.ts';
+import { view, type SessionAction } from './helpers.ts';
 
 const redTest = `const { test } = require('node:test');\nconst assert = require('node:assert/strict');\ntest('new value', () => assert.equal(require('../lib/value.cjs').value, 1));\n`;
 
-async function withCycle(action) {
+async function withCycle(action: SessionAction) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-cycle-'));
   try {
     await mkdir(join(root, 'lib'));
@@ -17,7 +23,7 @@ async function withCycle(action) {
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 0 };\n');
     await writeFile(join(root, 'test', 'pass.test.cjs'), "const { test } = require('node:test'); test('passes', () => {});\n");
     await writeFile(join(root, 'test', 'runner.cjs'), "for (const name of require('node:fs').readdirSync(__dirname).filter((file) => file.endsWith('.test.cjs'))) require('./' + name);\n");
-    const command = { executable: process.execPath, args: ['test/runner.cjs'], source: 'human-confirmed' };
+    const command = { executable: process.execPath, args: ['test/runner.cjs'], source: 'human-confirmed' as const };
     const baseline = await runGenericTests(root, command);
     assert.equal(baseline.exitCode, 0);
     const { identifier } = await createSession(root, { title: 'Value', requirements: 'Return one.', targetPath: 'lib/value.cjs' });
@@ -27,8 +33,7 @@ async function withCycle(action) {
     session.state.planLocked = true;
     session.state.baseline = baseline;
     session.state.reference = baseline;
-    session.state.plan = [{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value.test.cjs', test: { name: 'new value', input: 'value', expectedOutcome: 'one' } }];
-    session.state.behaviors = [{ ...session.state.plan[0], status: 'pending' }];
+    session.state.behaviors = [{ ...{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value.test.cjs', test: { name: 'new value', input: 'value', expectedOutcome: 'one' } }, status: 'pending' }];
     session.snapshots['test/value.test.cjs'] = null;
     await saveSession(root, identifier, session);
     await action(root, identifier);
@@ -38,19 +43,19 @@ async function withCycle(action) {
 }
 
 test('Generic cycle verifies Red, Green, Refactor, returns the final summary once, and deletes only its session file', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     assert.equal((await startCycle(root, { identifier })).currentPhase, 'red');
-    assert.match((await runSessionTests(root, { identifier, scope: 'target' }).catch((error) => error)).message, /unavailable in Generic/);
-    assert.deepEqual((await verifyRed(root, { identifier })).findings, ['Write the bound test file before verifying Red.']);
+    assert.match(view(await runSessionTests(root, { identifier, scope: 'target' }).catch((error: Error) => error)).message, /unavailable in Generic/);
+    assert.deepEqual(view(await verifyRed(root, { identifier })).findings, ['Write the bound test file before verifying Red.']);
     await writeTestFile(root, { identifier, content: redTest });
     assert.equal((await loadSession(root, identifier)).snapshots['test/value.test.cjs'], null);
     await writeTestFile(root, { identifier, content: redTest });
     assert.equal((await loadSession(root, identifier)).snapshots['test/value.test.cjs'], null);
-    const red = await verifyRed(root, { identifier });
+    const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.currentPhase, 'green', JSON.stringify(red));
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 1 };\n');
     assert.equal((await verifyGreen(root, { identifier })).currentPhase, 'refactor');
-    const finished = await verifyRefactor(root, { identifier });
+    const finished = view(await verifyRefactor(root, { identifier }));
     assert.equal(finished.currentPhase, 'done');
     assert.equal(finished.behavior.status, 'done');
     assert.equal(finished.finalSummary.phase, 'done');
@@ -64,7 +69,7 @@ test('Generic cycle verifies Red, Green, Refactor, returns the final summary onc
 });
 
 test('older approved sessions without bound snapshots cannot start a cycle', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     const session = await loadSession(root, identifier);
     delete session.snapshots['test/value.test.cjs'];
     await saveSession(root, identifier, session);
@@ -74,22 +79,22 @@ test('older approved sessions without bound snapshots cannot start a cycle', asy
 });
 
 test('Red source guard blocks advancement after implementation edits', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     await startCycle(root, { identifier });
     await writeTestFile(root, { identifier, content: redTest });
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 1 };\n');
-    const sourceChanged = await verifyRed(root, { identifier });
+    const sourceChanged = view(await verifyRed(root, { identifier }));
     assert.equal(sourceChanged.advanced, false);
     assert.match(sourceChanged.findings.join(' '), /Implementation belongs in Green/);
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 0 };\n');
-    const red = await verifyRed(root, { identifier });
+    const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.advanced, true, JSON.stringify(red));
     await writeTestFile(root, { identifier, content: redTest }).then(() => assert.fail('write_test_file must be phase gated'), () => {});
   });
 });
 
 test('addition-only and locked-file checks protect the bound file', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     const oldContent = "const { test } = require('node:test'); test('existing', () => {});\n";
     await writeFile(join(root, 'test', 'value.test.cjs'), oldContent);
     const approved = await loadSession(root, identifier);
@@ -97,30 +102,29 @@ test('addition-only and locked-file checks protect the bound file', async () => 
     await saveSession(root, identifier, approved);
     await startCycle(root, { identifier });
     await writeTestFile(root, { identifier, content: redTest });
-    const invalidRed = await verifyRed(root, { identifier });
+    const invalidRed = view(await verifyRed(root, { identifier }));
     assert.match(invalidRed.findings.join(' '), /Addition-only violation/);
     const addedTest = "test('new value', () => require('node:assert/strict').equal(require('../lib/value.cjs').value, 1));\n";
     await writeTestFile(root, { identifier, content: `${oldContent}${addedTest}` });
-    const red = await verifyRed(root, { identifier });
+    const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.advanced, true, JSON.stringify(red));
     await writeFile(join(root, 'test', 'value.test.cjs'), `${oldContent}${addedTest}// tampered\n`);
-    const invalidGreen = await verifyGreen(root, { identifier });
+    const invalidGreen = view(await verifyGreen(root, { identifier }));
     assert.match(invalidGreen.findings.join(' '), /locked test file changed/);
     assert.equal((await loadSession(root, identifier)).state.phase, 'green');
   });
 });
 
 test('finished-cycle files stay protected during a later behavior', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     const session = await loadSession(root, identifier);
-    const second = { id: 'b2', kind: 'add', source: { type: 'requirement' }, filePath: 'test/second.test.cjs', test: { name: 'second value', input: 'value', expectedOutcome: 'two' } };
-    session.state.plan.push(second);
+    const second = { id: 'b2', kind: 'add', source: { type: 'requirement' }, filePath: 'test/second.test.cjs', test: { name: 'second value', input: 'value', expectedOutcome: 'two' } } as const;
     session.state.behaviors.push({ ...second, status: 'pending' });
     session.snapshots['test/second.test.cjs'] = null;
     await saveSession(root, identifier, session);
     await startCycle(root, { identifier });
     await writeTestFile(root, { identifier, content: redTest });
-    const red = await verifyRed(root, { identifier });
+    const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.advanced, true, JSON.stringify(red));
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 1 };\n');
     await verifyGreen(root, { identifier });
@@ -128,14 +132,14 @@ test('finished-cycle files stay protected during a later behavior', async () => 
     await startCycle(root, { identifier, behaviorId: 'b2' });
     await writeTestFile(root, { identifier, content: `const { test } = require('node:test'); const assert = require('node:assert/strict'); test('second value', () => assert.equal(require('../lib/value.cjs').value, 2));\n` });
     await writeFile(join(root, 'test', 'value.test.cjs'), `${redTest}// later edit\n`);
-    const blocked = await verifyRed(root, { identifier });
+    const blocked = view(await verifyRed(root, { identifier }));
     assert.equal(blocked.advanced, false);
     assert.match(blocked.findings.join(' '), /Protected or locked test file changed/);
   });
 });
 
 test('write_test_file refuses to overwrite a file that appeared after an absent approval snapshot', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     await startCycle(root, { identifier });
     await writeFile(join(root, 'test', 'value.test.cjs'), '// created by someone else\n');
     await assert.rejects(writeTestFile(root, { identifier, content: redTest }), /was absent at approval but exists now/);
@@ -144,26 +148,25 @@ test('write_test_file refuses to overwrite a file that appeared after an absent 
 });
 
 test('a modify behavior returns its diff from verify_green and repeats it in the final summary', async () => {
-  await withCycle(async (root, identifier) => {
+  await withCycle(async (root: string, identifier: string) => {
     const before = "const { test } = require('node:test');\nconst assert = require('node:assert/strict');\ntest('new value', () => assert.equal(require('../lib/value.cjs').value, 0));\n";
     await writeFile(join(root, 'test', 'value.test.cjs'), before);
     const session = await loadSession(root, identifier);
     session.snapshots['test/value.test.cjs'] = before;
     session.state.relatedTestFiles = ['test/value.test.cjs'];
     session.state.relatedTests = [{ filePath: 'test/value.test.cjs', testNames: ['new value'] }];
-    session.state.plan = [{ id: 'b1', kind: 'modify', source: { type: 'requirement' }, filePath: 'test/value.test.cjs', test: { name: 'new value' } }];
-    session.state.behaviors = [{ ...session.state.plan[0], status: 'pending' }];
+    session.state.behaviors = [{ ...{ id: 'b1', kind: 'modify', source: { type: 'impact', requirementReference: 'R1' }, reason: 'Requirement changed.', filePath: 'test/value.test.cjs', test: { name: 'new value' } }, status: 'pending' }];
     await saveSession(root, identifier, session);
     await startCycle(root, { identifier });
     await writeTestFile(root, { identifier, content: redTest });
-    const red = await verifyRed(root, { identifier });
+    const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.currentPhase, 'green', JSON.stringify(red));
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 1 };\n');
-    const green = await verifyGreen(root, { identifier });
+    const green = view(await verifyGreen(root, { identifier }));
     assert.equal(green.currentPhase, 'refactor', JSON.stringify(green));
     assert.equal(green.diff.before, before);
     assert.equal(green.diff.after, redTest);
-    const finished = await verifyRefactor(root, { identifier });
+    const finished = view(await verifyRefactor(root, { identifier }));
     assert.equal(finished.finalSummary.changedTestDiffs.length, 1);
     assert.deepEqual(finished.finalSummary.changedTestDiffs[0], { behaviorId: 'b1', kind: 'modify', filePath: 'test/value.test.cjs', before, after: redTest });
   });

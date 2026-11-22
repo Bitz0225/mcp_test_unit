@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createSession, getSessionStatus, loadSession } from '../src/sessionStore.ts';
-import { confirms, declines, unsupported } from './humanCtx.js';
+import { confirms, declines, unsupported } from './helpers.ts';
 import { configureSession, findRelatedTests, runBaseline, runtimeUnitNames } from '../src/discovery.ts';
 
 test('runtime name cross-check excludes runner loading entries and widget tests', () => {
@@ -16,7 +16,7 @@ test('runtime name cross-check excludes runner loading entries and widget tests'
   ], 'test/pass_test.dart'), ['passes']);
 });
 
-async function project(files, action) {
+async function project(files: Record<string, string>, action: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-discovery-'));
   try {
     for (const [path, contents] of Object.entries(files)) {
@@ -30,7 +30,7 @@ async function project(files, action) {
   }
 }
 
-const create = (root, hints = {}) => createSession(root, {
+const create = (root: string, hints: { languageHint?: string; frameworkHint?: string } = {}) => createSession(root, {
   title: 'Cart', requirements: 'New price behavior', targetPath: 'lib/cart.dart', ...hints,
 });
 
@@ -40,7 +40,7 @@ test('Dart discovery infers config, excludes widgets, saves exact snapshots, and
     'lib/cart.dart': 'int total() => 1;\n',
     'test/cart_test.dart': "group('cart', () {\r\n  test('totals', () {});\r\n  testWidgets('renders', (tester) {});\r\n});\r\n",
     'test/other_test.dart': "test('unrelated', () {});\n",
-  }, async (root) => {
+  }, async (root: string) => {
     const { identifier } = await create(root);
     const result = await findRelatedTests(root, identifier);
     assert.equal(result.configuration.framework, 'flutter');
@@ -57,7 +57,7 @@ test('conflicting hints require a human answer and do not resolve silently', asy
   await project({
     'pubspec.yaml': 'name: cart\ndev_dependencies:\n  test: ^1.0.0\n',
     'lib/cart.dart': '', 'test/cart_test.dart': "test('works', () {});",
-  }, async (root) => {
+  }, async (root: string) => {
     const { identifier } = await create(root, { frameworkHint: 'Flutter' });
     const result = await findRelatedTests(root, identifier);
     assert.equal(result.configuration.status, 'ambiguous');
@@ -70,7 +70,7 @@ test('Generic human configuration records a failing whole-suite baseline and adv
   await project({
     'lib/cart.dart': 'export const total = 1;\n',
     'test/cart.test.js': "import '../lib/cart.dart';\n",
-  }, async (root) => {
+  }, async (root: string) => {
     const { identifier } = await create(root);
     const initial = await findRelatedTests(root, identifier);
     assert.equal(initial.configuration.status, 'needs-input');
@@ -94,7 +94,7 @@ test('new mode with no related unit tests and rejects external test directory', 
   await project({
     'pubspec.yaml': 'name: cart\ndev_dependencies:\n  test: ^1.0.0\n',
     'lib/cart.dart': '', 'test/widget_test.dart': "testWidgets('renders', (tester) {});",
-  }, async (root) => {
+  }, async (root: string) => {
     const { identifier } = await create(root);
     assert.equal((await findRelatedTests(root, identifier)).mode, 'new');
     const outside = await mkdtemp(join(tmpdir(), 'mcp-outside-'));
@@ -111,7 +111,7 @@ test('new mode with no related unit tests and rejects external test directory', 
 });
 
 test('a Generic base command is recorded only after the human confirms it by elicitation', async () => {
-  await project({ 'lib/cart.dart': '', 'test/cart.test.js': '' }, async (root) => {
+  await project({ 'lib/cart.dart': '', 'test/cart.test.js': '' }, async (root: string) => {
     const { identifier } = await create(root);
     const input = { identifier, language: 'JavaScript', framework: 'node:test', testDirectory: 'test', baseCommand: { executable: process.execPath, args: ['-e', 'process.exit(0)'] } };
     await assert.rejects(configureSession(root, input), /elicitation/);

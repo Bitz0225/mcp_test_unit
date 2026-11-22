@@ -4,9 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
 import { runDartTests } from '../src/testRunner/run.ts';
-import { startCycle, writeTestFile, verifyRed, verifyGreen, verifyRefactor } from '../src/cycle.ts';
+import { startCycle } from '../src/cycle/start.ts';
+import { writeTestFile } from '../src/cycle/write.ts';
+import { verifyRed } from '../src/cycle/red.ts';
+import { verifyGreen } from '../src/cycle/green.ts';
+import { verifyRefactor } from '../src/cycle/refactor.ts';
 
-const fixture = new URL('./flutter-adapter/', import.meta.url);
+const fixture = new URL('../fixtures/flutter-adapter/', import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'mcp-flutter-cycle-'));
 try {
   await mkdir(join(root, '.dart_tool'));
@@ -25,8 +29,7 @@ try {
   session.state.baseline = baseline;
   session.state.reference = baseline;
   session.state.planLocked = true;
-  session.state.plan = [{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value_test.dart', test: { name: 'new value', input: 'value()', expectedOutcome: '2' } }];
-  session.state.behaviors = [{ ...session.state.plan[0], status: 'pending' }];
+  session.state.behaviors = [{ ...{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value_test.dart', test: { name: 'new value', input: 'value()', expectedOutcome: '2' } }, status: 'pending' }];
   session.snapshots['test/value_test.dart'] = null;
   await saveSession(root, identifier, session);
   assert.equal((await startCycle(root, { identifier })).currentPhase, 'red');

@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createSession, deleteSession, getSessionStatus } from '../src/sessionStore.ts';
+import { createSession, deleteSession, getSessionStatus, loadSession, saveSession } from '../src/sessionStore.ts';
 
 const input = (targetPath = 'lib/cart/discount.dart') => ({
   title: 'Cart discounts',
@@ -11,7 +11,7 @@ const input = (targetPath = 'lib/cart/discount.dart') => ({
   targetPath,
 });
 
-async function withProject(action) {
+async function withProject(action: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-session-'));
   try {
     await action(root);
@@ -21,7 +21,7 @@ async function withProject(action) {
 }
 
 test('creates an ordered readable session JSON and reads status by identifier', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const { identifier, session } = await createSession(root, {
       ...input(), languageHint: 'Dart', frameworkHint: 'Flutter',
     });
@@ -40,21 +40,21 @@ test('creates an ordered readable session JSON and reads status by identifier', 
 });
 
 test('normalizes camel-case path segments to snake case identifiers', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const { identifier } = await createSession(root, input('lib/cart/specialOffer.dart'));
     assert.equal(identifier, 'cart_special_offer_test');
   });
 });
 
 test('refuses a duplicate target with the existing identifier and phase', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     await createSession(root, input());
     await assert.rejects(createSession(root, input()), /already exists \(id: cart_discount_test, phase: discover\).*continue it with that id, or delete it/);
   });
 });
 
 test('refuses distinct targets whose names normalize to the same identifier', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const first = await createSession(root, input('lib/a_b/c.dart'));
     assert.equal(first.identifier, 'a_b_c_test');
     await assert.rejects(
@@ -65,7 +65,7 @@ test('refuses distinct targets whose names normalize to the same identifier', as
 });
 
 test('rejects unsafe target paths and identifiers', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     await assert.rejects(createSession(root, input('../outside.dart')), /normalized path inside the project root/);
     await assert.rejects(createSession(root, input('D:\\outside.dart')), /must be relative/);
     await assert.rejects(getSessionStatus(root, '..\\outside'), /Invalid session identifier/);
@@ -73,7 +73,7 @@ test('rejects unsafe target paths and identifiers', async () => {
 });
 
 test('regenerates the summary from state and reports damaged files', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const { identifier } = await createSession(root, input());
     const file = join(root, 'test_sessions', `${identifier}.json`);
     const session = JSON.parse(await readFile(file, 'utf8'));
@@ -86,8 +86,27 @@ test('regenerates the summary from state and reports damaged files', async () =>
   });
 });
 
+test('refuses unknown or mistyped state fields on load and on save', async () => {
+  await withProject(async (root: string) => {
+    const { identifier } = await createSession(root, input());
+    const file = join(root, 'test_sessions', `${identifier}.json`);
+    const original = await readFile(file, 'utf8');
+
+    const session = await loadSession(root, identifier);
+    // Deliberately invalid: a modify behavior without source or reason must be refused on save.
+    session.state.behaviors = [{ id: 'b1', kind: 'modify', filePath: 'test/a_test.dart', test: { name: 'a' }, status: 'pending' }] as unknown as typeof session.state.behaviors;
+    await assert.rejects(saveSession(root, identifier, session), /refusing to save an invalid session state/);
+    assert.equal(await readFile(file, 'utf8'), original);
+
+    const edited = JSON.parse(original);
+    edited.state.unexpected = true;
+    await writeFile(file, JSON.stringify(edited));
+    await assert.rejects(loadSession(root, identifier), /is damaged or has an unsupported format/);
+  });
+});
+
 test('refuses a test_sessions symlink that resolves outside the project root', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const outside = await mkdtemp(join(tmpdir(), 'mcp-session-outside-'));
     try {
       await mkdir(join(outside, 'test_sessions'));
@@ -100,7 +119,7 @@ test('refuses a test_sessions symlink that resolves outside the project root', a
 });
 
 test('deleteSession removes only the named session file and leaves other sessions and project files', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     const first = await createSession(root, input('lib/a/one.dart'));
     const second = await createSession(root, input('lib/b/two.dart'));
     await mkdir(join(root, 'lib'), { recursive: true });
@@ -113,7 +132,7 @@ test('deleteSession removes only the named session file and leaves other session
 });
 
 test('deleteSession rejects invalid identifiers and missing sessions', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     await createSession(root, input());
     await assert.rejects(deleteSession(root, '../x'), /Invalid session identifier/);
     await assert.rejects(deleteSession(root, 'missing_test'), { code: 'ENOENT' });
@@ -121,7 +140,7 @@ test('deleteSession rejects invalid identifiers and missing sessions', async () 
 });
 
 test('a target must be exactly one source file path', async () => {
-  await withProject(async (root) => {
+  await withProject(async (root: string) => {
     for (const bad of ['lib/cart', 'lib/*.dart', 'lib/cart/', 'lib/a.dart|lib/b.dart']) {
       await assert.rejects(createSession(root, input(bad)), /Target|normalized/, bad);
     }

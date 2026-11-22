@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
-import { startCycle, writeTestFile, verifyRed } from '../src/cycle.ts';
+import { startCycle } from '../src/cycle/start.ts';
+import { writeTestFile } from '../src/cycle/write.ts';
+import { verifyRed } from '../src/cycle/red.ts';
+import { view } from './helpers.ts';
 
 test('cycle gate requires approval, snapshots before writing, and rejects source edits in Red', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mcp-cycle-gate-'));
@@ -19,8 +22,7 @@ test('cycle gate requires approval, snapshots before writing, and rejects source
     session.state.configuration = { status: 'resolved', guarantees: 'reduced', testDirectory: 'test', testFileSuffix: '.test.cjs', baseCommand: { executable: process.execPath, args: ['--test'] } };
     session.state.baseline = { framework: 'generic', guarantees: 'reduced', exitCode: 0, timedOut: false, durationMs: 0, tests: [], errors: [], warnings: [] };
     session.state.reference = session.state.baseline;
-    session.state.plan = [{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value.test.cjs', test: { name: 'new value', input: '0', expectedOutcome: '1' } }];
-    session.state.behaviors = [{ ...session.state.plan[0], status: 'pending' }];
+    session.state.behaviors = [{ ...{ id: 'b1', kind: 'add', source: { type: 'requirement' }, filePath: 'test/value.test.cjs', test: { name: 'new value', input: '0', expectedOutcome: '1' } }, status: 'pending' }];
     session.snapshots['test/value.test.cjs'] = null;
     await saveSession(root, identifier, session);
     await assert.rejects(startCycle(root, { identifier }), /not human-approved/);
@@ -35,7 +37,7 @@ test('cycle gate requires approval, snapshots before writing, and rejects source
     await writeTestFile(root, { identifier, content: 'new test content\n' });
     assert.equal((await loadSession(root, identifier)).snapshots['test/value.test.cjs'], null);
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = 1;\n');
-    const blocked = await verifyRed(root, { identifier });
+    const blocked = view(await verifyRed(root, { identifier }));
     assert.equal(blocked.advanced, false);
     assert.match(blocked.findings.join(' '), /Implementation belongs in Green/);
     assert.equal((await loadSession(root, identifier)).state.phase, 'red');

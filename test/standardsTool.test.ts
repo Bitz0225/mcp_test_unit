@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createSession, loadSession, saveSession } from '../src/sessionStore.ts';
 import { registerGetApplicableStandardsTool } from '../src/tools/getApplicableStandards.ts';
+import { registeredTool } from './helpers.ts';
 
 test('registered tool stores tags, returns vocabulary and checklist, and enforces propose phase', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mcp-standards-'));
@@ -13,7 +14,7 @@ test('registered tool stores tags, returns vocabulary and checklist, and enforce
     const { identifier } = await createSession(root, { title: 'Case', requirements: 'Test a case.', targetPath: 'lib/case.dart' });
     const server = new McpServer({ name: 'standards-test', version: '1.0.0' });
     registerGetApplicableStandardsTool(server, root);
-    const handler = server._registeredTools.get_applicable_standards.handler;
+    const handler = registeredTool(server, 'get_applicable_standards').handler;
     const premature = await handler({ identifier, tags: ['number'] });
     assert.equal(premature.isError, true);
     assert.match(premature.content[0].text, /only allowed in propose/);
@@ -36,11 +37,11 @@ test('registered tool stores tags, returns vocabulary and checklist, and enforce
     assert.match(output.note, /Reduced guarantees/);
     assert.equal(output.tagVocabulary.length, 21);
     assert.deepEqual(output.tags, ['number']);
-    assert.equal(output.standards.some((entry) => entry.id === 'injected' || 'ideas' in entry), false);
+    assert.equal(output.standards.some((entry: Record<string, unknown>) => entry.id === 'injected' || 'ideas' in entry), false);
     assert.deepEqual((await loadSession(root, identifier)).state.tags, ['number']);
     assert.equal((await loadSession(root, identifier)).state.standardsRequested, true);
 
-    const complete = JSON.parse((await handler({ identifier, tags: output.tagVocabulary.map((tag) => tag.id) })).content[0].text);
+    const complete = JSON.parse((await handler({ identifier, tags: output.tagVocabulary.map((tag: { id: string }) => tag.id) })).content[0].text);
     assert.equal(complete.standards.length, 51);
     assert.equal('totalCount' in complete || 'fullCatalog' in complete, false);
     assert.equal((await loadSession(root, identifier)).state.tags.length, 21);
