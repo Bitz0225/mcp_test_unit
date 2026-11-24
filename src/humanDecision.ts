@@ -1,7 +1,15 @@
-/** Collects real human decisions through MCP elicitation. The AI never supplies the answer. */
+/**
+ * Collects real human decisions through MCP elicitation. The AI never supplies the answer.
+ *
+ * Uses the multi-round-trip flow (protocol revision 2026-07-28): a call without the answer ends with an
+ * `input_required` result, the client asks the human and retries the same call with the answer in
+ * `ctx.mcpReq.inputResponses`. The SDK's legacy shim runs the same flow for 2025-era clients.
+ */
+import { createHash } from 'node:crypto';
+import { inputRequired, type InputRequiredResult } from '@modelcontextprotocol/server';
+import * as z from 'zod/v4';
 
 export type ElicitParams = {
-  mode?: 'form';
   message: string;
   requestedSchema: {
     type: 'object';
@@ -9,33 +17,45 @@ export type ElicitParams = {
     required?: string[];
   };
 };
-export type ElicitResponse = { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
-export type ElicitFn = (params: ElicitParams) => Promise<ElicitResponse>;
+const elicitResponseSchema = z.object({
+  action: z.enum(['accept', 'decline', 'cancel']),
+  content: z.record(z.string(), z.unknown()).optional(),
+});
+export type ElicitResponse = z.infer<typeof elicitResponseSchema>;
 /** Minimal view of the tool-handler context that this module needs. */
-export type HandlerContext = { mcpReq?: { elicitInput?: ElicitFn } } | undefined;
+export type HandlerContext = { mcpReq?: { inputResponses?: Record<string, unknown> } } | undefined;
 
 export class HumanDecisionError extends Error {}
 
-export type HumanDecision = { decision: 'approve' | 'reject'; comment?: string };
-
-function elicitor(ctx: HandlerContext): ElicitFn {
-  const elicit = ctx?.mcpReq?.elicitInput;
-  if (!elicit) throw new HumanDecisionError('This request needs a human decision, but the client did not provide an elicitation channel. Use an MCP client that supports elicitation; the server refuses to continue without it.');
-  return elicit;
+/** Thrown to end the tool call with an `input_required` result; nothing has been recorded yet. */
+export class NeedsHumanInput extends Error {
+  constructor(readonly result: InputRequiredResult) { super('Waiting for the human to answer through the client.'); }
 }
 
-async function ask(ctx: HandlerContext, params: ElicitParams): Promise<ElicitResponse> {
-  const elicit = elicitor(ctx);
-  try { return await elicit(params); }
-  catch (error) {
-    throw new HumanDecisionError(`The human decision could not be collected: ${error instanceof Error ? error.message : String(error)}. Make sure the client supports elicitation; the server refuses to continue without it.`);
-  }
+export type HumanDecision = { decision: 'approve' | 'reject'; comment?: string };
+
+function ask(ctx: HandlerContext, params: ElicitParams): ElicitResponse {
+  // The key is bound to the exact question, so an answer to a different proposal is never reused.
+  const key = `human_${createHash('sha256').update(params.message).digest('hex').slice(0, 16)}`;
+  const raw = ctx?.mcpReq?.inputResponses?.[key];
+  if (raw === undefined) throw new NeedsHumanInput(inputRequired({ inputRequests: { [key]: inputRequired.elicit(params) } }));
+  const answer = elicitResponseSchema.safeParse(raw);
+  console.error(`[humanDecision] client answer for ${key}: ${JSON.stringify(raw)}`); // stderr only: stdout carries the protocol
+  // Client input is untrusted: anything unreadable counts as no answer.
+  return answer.success ? answer.data : { action: 'cancel' };
+}
+
+/** Says what the client sent back, so a human can tell "the client never showed the form" from "I left it empty". */
+function received(answer: ElicitResponse): string {
+  const fields = Object.keys(answer.content ?? {});
+  return `The client answered with action '${answer.action}' and ${fields.length ? `fields: ${fields.join(', ')}` : 'no fields'}.`;
 }
 
 /** Asks the human to approve or reject. Decline or cancel records nothing and is reported as no decision. */
-export async function askApproval(ctx: HandlerContext, message: string): Promise<HumanDecision> {
-  const answer = await ask(ctx, {
-    message,
+export function askApproval(ctx: HandlerContext, message: string): HumanDecision {
+  const answer = ask(ctx, {
+    // The client adds its own Accept/Decline buttons; Accept only sends the form, so say which control decides.
+    message: `${message}\n\nChoose approve or reject in Decision (add a comment if you reject), then press Accept to send it. Decline or Cancel sends nothing and records nothing.`,
     requestedSchema: {
       type: 'object',
       properties: {
@@ -46,16 +66,16 @@ export async function askApproval(ctx: HandlerContext, message: string): Promise
     },
   });
   const decision = answer.content?.decision;
-  if (answer.action !== 'accept' || (decision !== 'approve' && decision !== 'reject')) throw new HumanDecisionError('The human did not give a decision. Nothing was recorded. Ask the human to decide, then call this tool again.');
+  if (answer.action !== 'accept' || (decision !== 'approve' && decision !== 'reject')) throw new HumanDecisionError(`The human did not give a decision. ${received(answer)} Nothing was recorded. If the human saw no form, the client is not showing elicitation requests; otherwise ask the human to choose approve or reject, then call this tool again.`);
   const comment = typeof answer.content?.comment === 'string' ? answer.content.comment.trim() : '';
   return { decision, ...(comment ? { comment } : {}) };
 }
 
-/** Asks the human to confirm or decline something. Anything but an explicit confirmation is a decline. */
-export async function askConfirmation(ctx: HandlerContext, message: string): Promise<boolean> {
-  const answer = await ask(ctx, {
-    message,
-    requestedSchema: { type: 'object', properties: { confirm: { type: 'string', title: 'Confirm', enum: ['confirm', 'decline'] } }, required: ['confirm'] },
+/** Asks the human to confirm or decline something. The client's own Accept confirms; anything else is a decline. */
+export function askConfirmation(ctx: HandlerContext, message: string): boolean {
+  const answer = ask(ctx, {
+    message: `${message}\n\nPress Accept to confirm, or Decline to refuse.`,
+    requestedSchema: { type: 'object', properties: {} },
   });
-  return answer.action === 'accept' && answer.content?.confirm === 'confirm';
+  return answer.action === 'accept';
 }

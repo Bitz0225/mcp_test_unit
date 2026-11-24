@@ -126,7 +126,8 @@ export async function configureSession(projectRoot: string, raw: unknown, ctx?: 
   const root = await realpath(projectRoot);
   const testDirectory = await checkedPath(root, input.testDirectory, true);
   if (extname(input.baseCommand.executable) === '.sh' || input.baseCommand.executable.includes('\0') || input.baseCommand.args.some((arg) => arg.includes('\0'))) throw new Error('Base command contains an unsupported executable or argument. Ask the human for a safe test command.');
-  const framework = input.framework.toLowerCase();
+  // flutter_test is the Flutter package name, not a separate runner; treat it as the Flutter Full adapter.
+  const framework = input.framework.toLowerCase() === 'flutter_test' ? 'flutter' : input.framework.toLowerCase();
   const full = input.language.toLowerCase() === 'dart' && (framework === 'dart' || framework === 'flutter');
   if (full && input.testFileSuffix) throw new Error('testFileSuffix is only used for Generic configuration. Remove it for Dart/Flutter.');
   if (full && (input.baseCommand.executable !== framework || input.baseCommand.args.join(' ') !== 'test')) throw new Error(`The ${framework} adapter requires the base command ${framework} test. Ask the human to confirm that command.`);

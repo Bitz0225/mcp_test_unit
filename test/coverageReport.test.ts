@@ -177,3 +177,19 @@ test('schema errors retain the session phase and leave the report unchanged', as
     assert.equal((await loadSession(root, identifier)).state.coverageReport, null);
   });
 });
+
+test('a guard test needs a reason, is kept in the accepted report, and is refused in Generic mode', async () => {
+  await withSession(async (root: string, identifier: string) => {
+    const blank = validReport(identifier);
+    blank.requirementTests = [{ ...proposal('threshold uses subtotal'), guard: { reason: ' ' } }];
+    assert.match(view(await submitCoverageReport(root, blank)).corrections.join(' '), /is a guard test and needs a reason/);
+    const input = validReport(identifier);
+    input.requirementTests = [{ ...proposal('threshold uses subtotal'), guard: { reason: 'Protects R6.' } }];
+    assert.equal(view(await submitCoverageReport(root, input)).accepted, true);
+    assert.deepEqual((await loadSession(root, identifier)).state.coverageReport?.requirementTests[0]?.guard, { reason: 'Protects R6.' });
+  });
+  await withSession(async (root: string, identifier: string) => {
+    const input: ReportInput = { identifier, standards: decisions(), impact: [], requirementTests: [{ ...proposal('guarded'), filePath: 'test/cart_test.dart', guard: { reason: 'Protects R6.' } }] };
+    assert.match(view(await submitCoverageReport(root, input)).corrections.join(' '), /Guard tests need Full adapter per-test results/);
+  }, { generic: true, mode: 'new' });
+});

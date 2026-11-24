@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createSession, getSessionStatus, loadSession } from '../src/sessionStore.ts';
-import { confirms, declines, unsupported } from './helpers.ts';
+import { confirms, declines } from './helpers.ts';
+import { NeedsHumanInput } from '../src/humanDecision.ts';
 import { configureSession, findRelatedTests, runBaseline, runtimeUnitNames } from '../src/discovery.ts';
 
 test('runtime name cross-check excludes runner loading entries and widget tests', () => {
@@ -114,13 +115,19 @@ test('a Generic base command is recorded only after the human confirms it by eli
   await project({ 'lib/cart.dart': '', 'test/cart.test.js': '' }, async (root: string) => {
     const { identifier } = await create(root);
     const input = { identifier, language: 'JavaScript', framework: 'node:test', testDirectory: 'test', baseCommand: { executable: process.execPath, args: ['-e', 'process.exit(0)'] } };
-    await assert.rejects(configureSession(root, input), /elicitation/);
+    await assert.rejects(configureSession(root, input), (error: unknown) => error instanceof NeedsHumanInput && /process\.exit\(0\)/.test(JSON.stringify(error.result)));
     await assert.rejects(configureSession(root, input, declines()), /did not confirm/);
-    await assert.rejects(configureSession(root, input, unsupported()), /elicitation/);
     assert.equal((await loadSession(root, identifier)).state.configuration.status, 'needs-input');
-    const ctx = confirms();
-    await configureSession(root, input, ctx);
-    assert.match(ctx.asked[0].message, /process\.exit\(0\)/);
+    await configureSession(root, input, confirms());
     assert.equal((await loadSession(root, identifier)).state.configuration.guarantees, 'reduced');
+  });
+});
+
+test('framework flutter_test is the Flutter Full adapter and needs no human confirmation', async () => {
+  await project({ 'lib/cart.dart': '', 'test/cart_test.dart': '' }, async (root: string) => {
+    const { identifier } = await create(root);
+    const result = await configureSession(root, { identifier, language: 'dart', framework: 'flutter_test', testDirectory: 'test', baseCommand: { executable: 'flutter', args: ['test'] } });
+    assert.equal(result.configuration.framework, 'flutter');
+    assert.equal(result.configuration.guarantees, 'full');
   });
 });

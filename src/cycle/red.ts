@@ -25,7 +25,10 @@ export async function verifyRed(root: string, raw: unknown) {
       run = await runTarget(root, session);
       const target = targetResult(run, behavior, true);
       if (inconclusive(run) || !target) findings.push('Target test did not resolve to exactly one result, or the runner was inconclusive.');
-      else if (target.status === 'passed') findings.push('Suspicious Red: the target test passed before implementation.');
+      else if (behavior.kind === 'add' && behavior.guard) {
+        // Approved guard test: it protects a rule the code already meets, so Red must pass instead of fail.
+        if (target.status !== 'passed') findings.push(`Guard test must pass on the current code; it was ${target.status}${target.failureKind ? ` (${target.failureKind})` : ''}. Fix the test, or ask the human to reject the plan if the rule is not met yet.`);
+      } else if (target.status === 'passed') findings.push('Suspicious Red: the target test passed before implementation.');
       else if (target.status !== 'failed') findings.push(`Broken Red: the target test was ${target.status}, expected a failing test.`);
       else if (target.failureKind === 'runtime') {
         if (!exceptionOriginatesIn(target.stackTrace, session.state.target.path)) findings.push(`Broken Red: the target test failed with a runtime error that does not originate in the target source file ${session.state.target.path}. Fix the test or its setup so it fails by assertion or by an exception thrown from the target.`);

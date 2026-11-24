@@ -34,3 +34,10 @@ test('the prompt is registered without arguments and returns the guidance as one
   assert.equal(result.messages[0]!.role, 'user');
   assert.equal(result.messages[0]!.content.text, WORKFLOW_GUIDANCE);
 });
+
+test('guidance covers stubs before start_cycle, no building ahead in Green, and guard tests', () => {
+  assert.match(WORKFLOW_GUIDANCE, /Before start_cycle: .*stub that throws/);
+  assert.match(WORKFLOW_GUIDANCE, /implement only what the active behavior needs/);
+  assert.match(WORKFLOW_GUIDANCE, /guard \(guard: \{ reason \}\)/);
+  assert.match(WORKFLOW_GUIDANCE, /A guard test is the exception: it must pass/);
+});

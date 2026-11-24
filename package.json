@@ -6,7 +6,6 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "inspect": "npx --yes @modelcontextprotocol/inspector --cli node --import tsx src/index.ts --method tools/list",
-    "call": "npx --yes @modelcontextprotocol/inspector --cli node --import tsx src/index.ts --method tools/call --tool-name ping",
     "test": "node --import tsx --test",
     "typecheck": "tsc --noEmit"
   },

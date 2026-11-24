@@ -1,6 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import * as z from 'zod/v4';
 import { registerCreateSessionTool } from './tools/createSession.js';
 import { registerGetStatusTool } from './tools/getStatus.js';
 import { registerFindRelatedTestsTool } from './tools/findRelatedTests.js';
@@ -20,16 +19,6 @@ import { registerGuidancePrompt } from './guidancePrompt.js';
 
 void serveStdio(() => {
   const server = new McpServer({ name: 'mcp-unit-test', version: '1.0.0' });
-
-  server.registerTool(
-    'ping',
-    {
-      description: 'Check that the MCP server is reachable.',
-      inputSchema: z.object({}),
-    },
-    async () => ({ content: [{ type: 'text', text: 'pong' }] }),
-  );
-
   const projectRoot = process.cwd();
   registerCreateSessionTool(server, projectRoot);
   registerGetStatusTool(server, projectRoot);
