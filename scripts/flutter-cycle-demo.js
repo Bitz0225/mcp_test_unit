@@ -10,7 +10,7 @@ import { verifyRed } from '../src/cycle/red.ts';
 import { verifyGreen } from '../src/cycle/green.ts';
 import { verifyRefactor } from '../src/cycle/refactor.ts';
 
-const fixture = new URL('../fixtures/flutter-adapter/', import.meta.url);
+const fixture = new URL('../../flutter-adapter/', import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'mcp-flutter-cycle-'));
 try {
   await mkdir(join(root, '.dart_tool'));

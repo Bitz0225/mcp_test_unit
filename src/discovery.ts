@@ -133,7 +133,7 @@ export async function configureSession(projectRoot: string, raw: unknown, ctx?: 
   if (full && (input.baseCommand.executable !== framework || input.baseCommand.args.join(' ') !== 'test')) throw new Error(`The ${framework} adapter requires the base command ${framework} test. Ask the human to confirm that command.`);
   if (!full) {
     const command = [input.baseCommand.executable, ...input.baseCommand.args].join(' ');
-    if (!(await askConfirmation(ctx, `Confirm the Generic test command the server may run for this session (exit code only, reduced guarantees):\n\n${command}`))) throw new Error('The human did not confirm the Generic base command. Nothing was recorded. Ask the human for the correct command and call configure_session again.');
+    if (!askConfirmation(ctx, `Confirm the Generic test command the server may run for this session (exit code only, reduced guarantees):\n\n${command}`)) throw new Error('The human did not confirm the Generic base command. Nothing was recorded. Ask the human for the correct command and call configure_session again.');
   }
   session.state.configuration = {
     status: 'resolved', language: input.language.toLowerCase(), framework,

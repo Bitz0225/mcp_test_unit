@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createSession, loadSession } from '../src/sessionStore.ts';
 import { findRelatedTests, runBaseline } from '../src/discovery.ts';
 
-const root = resolve(fileURLToPath(new URL('../fixtures/flutter-adapter/', import.meta.url)));
+const root = resolve(fileURLToPath(new URL('../../flutter-adapter/', import.meta.url)));
 const { identifier } = await createSession(root, {
   title: 'Discovery fixture', requirements: 'Verify a Flutter baseline and related tests.', targetPath: 'lib/pass.dart',
 });

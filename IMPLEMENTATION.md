@@ -128,7 +128,7 @@ Each step is one reviewable change. After each step: `npm run typecheck`, then `
    - Both demos load. Running them needs the fixture's `.dart_tool`, created by `flutter pub get` with the owner's SDK version.
 7. **Owner reruns** in PowerShell: `node --import tsx scripts/flutter-cycle-demo.js` and `scripts/flutter-amendment-demo.js`, plus `npm run inspect`. This closes the evidence for Milestones 8 and 9.
    - ✅ Run 2026-11-21 on macOS with Flutter 3.50.1 and Dart 3.14.0. Both demos print PASS, and so do `verify-flutter-adapter.mjs` and `verify-discovery.mjs`. `npm run inspect` lists all 16 tools, and `npm run call` returns `pong`.
-   - `fixtures/flutter-adapter/pubspec.lock` was updated for 3.50: `test_api` 0.7.12 → 0.7.14, plus `listen` 1.0.1.
+   - `flutter-adapter/pubspec.lock` (now a sibling project) was updated for 3.50: `test_api` 0.7.12 → 0.7.14, plus `listen` 1.0.1.
    - Fixed a bug that existed before the refactor and shows up only on macOS: `runDartTests` now resolves the project root with `realpath` before making runner locations relative. Before, a symlinked root (`/var` → `/private/var`) produced `../../…` paths that never matched the bound test file.
 
 Do not touch during the refactor:

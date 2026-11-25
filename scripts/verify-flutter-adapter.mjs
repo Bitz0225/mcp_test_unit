@@ -5,7 +5,7 @@ import { runDartTests } from '../src/testRunner/run.ts';
 import { detectDartProject } from '../src/testRunner/adapter.ts';
 
 const repositoryRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const fixtureRoot = resolve(repositoryRoot, 'fixtures/flutter-adapter');
+const fixtureRoot = resolve(repositoryRoot, '../flutter-adapter');
 const project = await detectDartProject(fixtureRoot);
 assert.equal(project?.framework, 'flutter', 'Fixture should be detected as a Flutter project.');
 

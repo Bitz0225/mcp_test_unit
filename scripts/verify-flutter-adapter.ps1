@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path $RepoRoot).Path
-$FixtureRoot = Join-Path $RepoRoot 'fixtures/flutter-adapter'
+$FixtureRoot = Join-Path $RepoRoot '../flutter-adapter'
 $NodeScript = Join-Path $RepoRoot 'scripts/verify-flutter-adapter.mjs'
 
 Push-Location $FixtureRoot

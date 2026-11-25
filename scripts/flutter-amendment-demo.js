@@ -14,7 +14,7 @@ import { amendPlan } from '../src/amendPlan.ts';
 import { registerApprovePlanTool } from '../src/tools/approvePlan.ts';
 import { approves, confirms, registeredTool } from '../test/helpers.ts';
 
-const fixture = new URL('../fixtures/flutter-adapter/', import.meta.url);
+const fixture = new URL('../../flutter-adapter/', import.meta.url);
 const root = await mkdtemp(join(tmpdir(), 'mcp-flutter-amendment-'));
 try {
   await mkdir(join(root, 'lib'));

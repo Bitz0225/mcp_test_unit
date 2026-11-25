@@ -134,7 +134,7 @@ export async function askPlanDecision(
     .map((item) => `- ${item.kind} ${item.filePath} :: ${item.test.name}${item.kind === 'add' && item.guard ? ` [guard: ${item.guard.reason}]` : ''}`)
     .join('\n') || '(no behaviors)';
   const title = amendment ? 'Approve or reject this plan amendment' : 'Approve or reject this test plan';
-  const human = await askApproval(ctx, `${title} for ${identifier}:\n\n${view}`);
+  const human = askApproval(ctx, `${title} for ${identifier}:\n\n${view}`);
   return { identifier, session, human };
 }
 

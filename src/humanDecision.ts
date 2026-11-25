@@ -40,7 +40,6 @@ function ask(ctx: HandlerContext, params: ElicitParams): ElicitResponse {
   const raw = ctx?.mcpReq?.inputResponses?.[key];
   if (raw === undefined) throw new NeedsHumanInput(inputRequired({ inputRequests: { [key]: inputRequired.elicit(params) } }));
   const answer = elicitResponseSchema.safeParse(raw);
-  console.error(`[humanDecision] client answer for ${key}: ${JSON.stringify(raw)}`); // stderr only: stdout carries the protocol
   // Client input is untrusted: anything unreadable counts as no answer.
   return answer.success ? answer.data : { action: 'cancel' };
 }
@@ -71,11 +70,11 @@ export function askApproval(ctx: HandlerContext, message: string): HumanDecision
   return { decision, ...(comment ? { comment } : {}) };
 }
 
-/** Asks the human to confirm or decline something. The client's own Accept confirms; anything else is a decline. */
+/** Asks the human to confirm or decline something. Only an accepted form with confirm chosen counts; anything else is a decline. */
 export function askConfirmation(ctx: HandlerContext, message: string): boolean {
   const answer = ask(ctx, {
     message: `${message}\n\nPress Accept to confirm, or Decline to refuse.`,
-    requestedSchema: { type: 'object', properties: {} },
+    requestedSchema: { type: 'object', properties: { confirm: { type: 'string', title: 'Confirm', enum: ['confirm', 'decline'] } }, required: ['confirm'] },
   });
-  return answer.action === 'accept';
+  return answer.action === 'accept' && answer.content?.confirm === 'confirm';
 }

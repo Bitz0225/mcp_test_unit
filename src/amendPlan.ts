@@ -80,7 +80,7 @@ export async function amendPlan(root: string, raw: unknown, ctx?: HandlerContext
   if (issues.length) return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, accepted: false, corrections: issues, ...note };
   const proposal = proposed.map((item) => `- ${item.kind} ${item.filePath} :: ${item.test.name} (${item.reason}; requirement: ${'requirementReference' in item.source ? item.source.requirementReference : ''})`).join('\n');
   const impacted = evidence.map((impact) => `- ${impact.reason}`).join('\n');
-  const confirmed = await askConfirmation(ctx, `The AI proposes a plan amendment (a separate approval decision follows):\n\n${proposal}${impacted ? `\n\nImpacted tests:\n${impacted}` : ''}`);
+  const confirmed = askConfirmation(ctx, `The AI proposes a plan amendment (a separate approval decision follows):\n\n${proposal}${impacted ? `\n\nImpacted tests:\n${impacted}` : ''}`);
   if (!confirmed) return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, accepted: false, humanConfirmed: false, guidance: 'The human did not confirm the amendment. Nothing was recorded. Revise the proposal or continue the current cycle.', ...note };
   session.state.amendment = { returnPhase: returnPhase.data, proposed, impactEvidence: evidence };
   session.state.phase = 'approval';
