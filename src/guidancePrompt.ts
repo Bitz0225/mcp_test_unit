@@ -4,7 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 // It must never contain standards-catalog content (guide §7): the catalog is served only through get_applicable_standards.
 export const WORKFLOW_GUIDANCE = `You are using the Unit Test Helper MCP server to unit test ONE source file, test first. You reason and write the tests and the implementation; the server supplies facts and standards, enforces the order, verifies your claims, protects existing tests, and tracks progress. Unit tests only: widget, integration, and end-to-end tests are out of scope.
 
-Every response states currentPhase and nextStep. Follow nextStep. If a call is rejected, read why, fix that, and retry; never work around a rejection. If unsure where you are, call get_status with the session identifier.
+Every response states currentPhase and nextStep. Follow nextStep. If a call is rejected, read why, fix that, and retry; never work around a rejection. If unsure where you are, call get_status with the session identifier. To drop a broken or abandoned session, ask the human and call cancel_session; never delete session files by hand.
 
 ## Order
 

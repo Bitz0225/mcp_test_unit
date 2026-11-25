@@ -98,6 +98,7 @@ Transitions between planning phases are automatic. A tool called in the wrong ph
 | `verify_green` | `green` | Run the target test and the whole suite; check Green and the impact check; advance to `refactor` or pause |
 | `verify_refactor` | `refactor` | Run the whole suite; check no new in-scope failures; finish the cycle |
 | `get_status` | any | Read-only state of a session, by identifier |
+| `cancel_session` | any | Delete only the session's own file after the human confirms by elicitation; test and source files stay |
 
 ### 5.2 Sessions (§5.3)
 

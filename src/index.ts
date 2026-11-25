@@ -15,6 +15,7 @@ import { registerWriteTestFileTool } from './tools/writeTestFile.js';
 import { registerVerifyRedTool } from './tools/verifyRed.js';
 import { registerVerifyGreenTool } from './tools/verifyGreen.js';
 import { registerVerifyRefactorTool } from './tools/verifyRefactor.js';
+import { registerCancelSessionTool } from './tools/cancelSession.js';
 import { registerGuidancePrompt } from './guidancePrompt.js';
 
 void serveStdio(() => {
@@ -35,6 +36,7 @@ void serveStdio(() => {
   registerVerifyRedTool(server, projectRoot);
   registerVerifyGreenTool(server, projectRoot);
   registerVerifyRefactorTool(server, projectRoot);
+  registerCancelSessionTool(server, projectRoot);
   registerGuidancePrompt(server);
 
   return server;

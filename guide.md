@@ -463,6 +463,12 @@ Each entry gives the purpose, a brief behavior description, and boundaries. Serv
 - **Returns:** Current phase, configuration status, each behavior's status, and the expected next action.
 - **Boundary:** Read-only, available in every phase.
 
+### 6.16 `cancel_session`
+- **Purpose:** Let the human drop an abandoned or broken session so the target can start over.
+- **Takes:** A session identifier.
+- **Behavior:** Asks the human to confirm through elicitation (a client without elicitation is refused). On confirmation it deletes only the session's own file in `test_sessions/`. A session file that fails to load can still be cancelled. Test and source files are never touched; the response lists the bound test files so the human can clean up.
+- **Boundary:** Available in every phase. A declined confirmation deletes nothing. The AI cannot cancel on its own.
+
 ---
 
 ## 7. Standards Catalog (server-hosted, read-only)
@@ -675,6 +681,7 @@ Only after the core is stable. See the backlog in [§11](#11-backlog-out-of-scop
 | `verify_green` | session, tracked test files | session file | test command (target test + whole suite) | no |
 | `verify_refactor` | session, tracked test files | session file (reference, protected snapshot) | test command (whole suite) | no |
 | `get_status` | session file | no | no | no |
+| `cancel_session` | session file (if readable) | deletes the session file only | no | **yes** (elicited) |
 
 ---
 
@@ -734,7 +741,7 @@ Design note: keep the target as a distinct part of session state so a later move
 ### Session recovery and lifecycle
 Deferred under the v1 assumption of uninterrupted sessions ([§5.3](#53-sessions-and-persistence)):
 - Listing unfinished sessions and detecting stale ones (for example saved snapshots no longer matching the code). In v1 an existing session can only be continued by its identifier.
-- A cleanup or cancel mechanism, or expiry, for abandoned sessions.
+- Expiry or automatic cleanup of abandoned sessions. Manual cancel is built (`cancel_session`, [§6.16](#616-cancel_session)).
 - Keeping the `test_sessions/` folder out of version control. Currently on hold, since it is tied to abandoned-session handling.
 - Persisting project-level settings (such as a human-confirmed test command) between sessions.
 
@@ -847,6 +854,7 @@ The helper is an **on-demand, read-only tool** (working name `suggest_test_data`
 | 2026-11-20 | Failure classification gains a `runtime error` class, a Valid Red only when the exception originates in the target source file | Decided | Owner decision; stubs that throw are the common real Red |
 | 2026-11-20 | Modify and repair diffs are returned by `verify_green` and listed in the final summary, with no new gate | Decided | Owner decision |
 | 2026-11-20 | `write_test_file` refuses when the bound file exists but its approval snapshot is "absent" | Decided | Owner decision; prevents silent overwrite |
+| 2026-11-25 | `cancel_session`: new tool, human-confirmed by elicitation, deletes only the session file in any phase (also a damaged one), leaves test and source files in place | Decided | Owner decision; from walkthrough findings W-6 and W-9 |
 | 2026-11-23 | Guard tests: declared with a reason in the coverage report, approved by the human with the plan, must pass in Red (then Green and Refactor as usual), listed in the final summary; Full adapter only, not in `amend_plan`. The guidance prompt tells the AI to add throwing stubs before `start_cycle` and to implement only the active behavior in Green | Decided | Owner decision (A+C) after the Milestone 10 walkthrough: a test that protects a rule correct code already meets could never pass Red, so the session could not reach `done` |
 
 ### Revision history
@@ -868,3 +876,4 @@ The helper is an **on-demand, read-only tool** (working name `suggest_test_data`
 - **v0.19:** Session signing (HMAC, per-user key) dropped; the session file is trusted and an invalid file means a new session; signing-key open question removed. The code rework for the v0.18 and v0.19 decisions is implemented (elicitation, runtime-error Red, diffs in the final summary, write guard, BOM and path fixes).
 - **v0.20:** Backlog: human-controlled planning loop (§11), from the first Milestone 10 walkthrough attempt. Implementation note: human decisions are still collected by elicitation, now through the multi-round-trip `input_required` flow of protocol revision 2026-07-28.
 - **v0.21:** Guard tests (decision 2026-11-23): §4 glossary, §6.5, §6.12, §9.3 rule 5, §10.2.
+- **v0.22:** `cancel_session` (decision 2026-11-25): §6.16, §9 table, §11.
