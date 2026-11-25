@@ -11,9 +11,11 @@ Baseline, 2026-11-21 (macOS, Node 26.13.1): `npm run typecheck` passes, and `npm
 | Milestone | State |
 |---|---|
 | 0–7 | Verified (see checklist) |
-| 8 `amend_plan` / repair | Code done; Flutter demo printed PASS in an owner run; formal owner sign-off pending |
-| 9 cleanup on `done` | Code done (`src/sessionCleanup.ts`); owner sign-off pending |
-| 10 guidance prompt | Not started |
+| 8 `amend_plan` / repair | Signed off 2026-11-21 |
+| 9 cleanup on `done` | Signed off 2026-11-21 |
+| 10 guidance prompt | Signed off 2026-11-23 on owner waiver (walkthrough reached 19 of 22 behaviors; findings in the checklist) |
+
+The table above was updated 2026-11-23. Sections 2–3 still describe the codebase before the refactor.
 
 ## 2. Current layout
 
@@ -142,7 +144,9 @@ Do not touch during the refactor:
 1. ✅ Owner sign-off for Milestones 8 and 9 (2026-11-21); checklist rows from §3.6 updated.
    - ✅ Deferred spec fix done 2026-11-22: `replyError` defaults to `EXIT_CODE_NOTE`, so every tool error in a Generic session carries the reduced-guarantees note (CLAUDE.md §5.3). Plan and approval errors use `NAMES_NOTE`, and the `approve_plan` correction bodies now carry the note too. `test/genericNotes.test.ts` covers all five tools.
 2. **Milestone 10:** one MCP prompt (`server.registerPrompt`) built from guide §5.1, §5.2 and §10. It gives the workflow order, the next steps and the boundaries, and contains no catalog content. Verify it with a fresh-session walkthrough.
-3. Remove `ping` (decided: keep it through Milestone 10 only).
+   - ✅ Built in `src/guidancePrompt.ts` (`unit_test_workflow`) and merged in PR #1.
+   - ✅ Walkthrough run 2026-11-23; signed off on owner waiver (checklist V-006, findings W-1 to W-7).
+3. ✅ Removed `ping` and the `npm run call` script (2026-11-23).
 4. Stop: Milestone 11 and §11 are backlog.
 
 ## 7. Optional cleanup (2026-11-22)
@@ -156,9 +160,9 @@ Do not touch during the refactor:
 
 | Skill | Invoked by | Times |
 |---|---|---|
-| `ponytail` | Owner (slash command: `full`, `lite`, `off`, `lite`, `ultra`, `lite`, `lite`) | 7 |
+| `ponytail` | Owner (slash command: `full`, `lite`, `off`, `lite`, `ultra`, `lite`, `lite`, `lite`) | 8 |
 | `ponytail` | Agent (`full`, at owner's request for the refactor) | 1 |
 | `mattpocock-skills:code-review` | Agent (step 1 audit and final audit; 2 reviewer sub-agents each) | 2 |
 | `mattpocock-skills:pr` | Agent (PR body for `refactor/typed-session-state`) | 1 |
 
-Total: **3 distinct skills, 11 invocations.** The owner also asked for `mattpocock-skills:ask-matt`, but it isn't installed, so it wasn't used. Earlier sessions mention Ponytail too, but their transcripts aren't visible here, so they aren't counted.
+Total: **3 distinct skills, 12 invocations.** The owner also asked for `mattpocock-skills:ask-matt`, but it isn't installed, so it wasn't used. Earlier sessions mention Ponytail too, but their transcripts aren't visible here, so they aren't counted.

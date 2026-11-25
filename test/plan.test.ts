@@ -14,7 +14,7 @@ type ReportInput = z.input<typeof coverageReportInputSchema>;
 import { suggestAdditionalTests, validateEditedPlan } from '../src/plan.ts';
 import { registerSuggestAdditionalTestsTool } from '../src/tools/suggestAdditionalTests.ts';
 import { registerApprovePlanTool } from '../src/tools/approvePlan.ts';
-import { approves, rejects, dismissed, unsupported, registeredTool, type SessionAction } from './helpers.ts';
+import { approves, rejects, dismissed, questions, registeredTool, view, type SessionAction } from './helpers.ts';
 
 async function withSession(action: SessionAction) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-plan-'));
@@ -116,12 +116,9 @@ test('approval is collected by elicitation: no channel, dismissal or an invalid 
     registerApprovePlanTool(server, root);
     const handler = registeredTool(server, 'approve_plan').handler;
     assert.equal(registeredTool(server, 'approve_plan').inputSchema.safeParse({ identifier, decision: 'approve' }).success, true, 'unknown keys are ignored, never trusted');
-    const noChannel = await handler({ identifier, decision: 'approve' });
-    assert.equal(noChannel.isError, true);
-    assert.match(noChannel.content[0].text, /elicitation/);
-    const unsupportedClient = await handler({ identifier }, unsupported());
-    assert.equal(unsupportedClient.isError, true);
-    assert.match(unsupportedClient.content[0].text, /elicitation/);
+    const asked = questions(await handler({ identifier, decision: 'approve' }));
+    assert.match(asked[0].message, /Approve or reject this test plan/);
+    assert.equal((await loadSession(root, identifier)).state.phase, 'approval', 'an unanswered question records nothing');
     const cancelled = await handler({ identifier }, dismissed());
     assert.equal(cancelled.isError, true);
     assert.match(cancelled.content[0].text, /did not give a decision/);
@@ -136,9 +133,7 @@ test('approval is collected by elicitation: no channel, dismissal or an invalid 
     assert.equal((await loadSession(root, identifier)).state.planLocked, false);
     tampered.state.draftPlan = original;
     await saveSession(root, identifier, tampered);
-    const ctx = approves();
-    const approved = JSON.parse((await handler({ identifier }, ctx)).content[0].text);
-    assert.match(ctx.asked[0].message, /Approve or reject this test plan/);
+    const approved = JSON.parse((await handler({ identifier }, approves())).content[0].text);
     assert.equal(approved.currentPhase, 'ready');
     assert.equal(approved.planLocked, true);
     assert.deepEqual(approved.behaviors.map((item: { status: string }) => item.status), ['pending', 'pending', 'pending']);
@@ -182,5 +177,27 @@ test('approval records an absent bound file before any test write', async () => 
     assert.equal(saved.snapshots['test/new_test.dart'], null);
     assert.equal(saved.state.behaviors[0].filePath, 'test/new_test.dart');
     assert.deepEqual(saved.state.draftPlan, []);
+  });
+});
+
+test('a guard test is carried into the draft plan and marked in the approval question', async () => {
+  await withSession(async (root: string, identifier: string) => {
+    const standards: ReportInput['standards'] = selectStandards(['number']).standards.map(({ id }) => ({ id, status: 'not-applicable' as const, reason: 'Not relevant to this target.' }));
+    const accepted = await submitCoverageReport(root, {
+      identifier, standards, requirementTests: [{ ...proposal('threshold uses subtotal'), guard: { reason: 'Protects R6.' } }],
+      impact: [
+        { test: { filePath: 'test/cart_test.dart', name: 'old cap' }, status: 'unaffected', reason: 'Unchanged.' },
+        { test: { filePath: 'test/cart_test.dart', name: 'ordinary' }, status: 'unaffected', reason: 'Unchanged.' },
+      ],
+    });
+    assert.equal(accepted.accepted, true);
+    await suggestAdditionalTests(root, { identifier });
+    assert.deepEqual(view((await loadSession(root, identifier)).state.draftPlan[0]).guard, { reason: 'Protects R6.' });
+    const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
+    registerApprovePlanTool(server, root);
+    const asked = questions(await registeredTool(server, 'approve_plan').handler({ identifier }));
+    assert.match(asked[0]!.message, /threshold uses subtotal \[guard: Protects R6\.\]/);
+    const approved = JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, approves())).content[0]!.text);
+    assert.deepEqual(approved.behaviors[0].guard, { reason: 'Protects R6.' });
   });
 });

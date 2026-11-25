@@ -1,6 +1,6 @@
 # Unit Test Helper MCP Server: Blueprint & Agent Manual
 
-> **Status:** Draft v0.19, implementation phase
+> **Status:** Draft v0.21, implementation phase
 > **Audience:** AI agents (and humans) building or extending this server
 > **Rule of this document:** it describes *what* and *why*. It deliberately contains no implementation code. Open choices are listed in [§13](#13-open-questions--decision-log); deferred work is in [§11](#11-backlog-out-of-scope-for-v1).
 
@@ -96,6 +96,7 @@ This server handles **unit tests only**. Widget tests, integration tests, and en
 | **Locked tests** | Tests written or modified in Red during the current cycle. They must not change during Green or Refactor. |
 | **Protected tests** | Existing related tests declared unaffected, and the bound files of finished cycles. They must not change unless an approved behavior says so. |
 | **Valid Red** | A test that fails *because the behavior is not implemented*, not because of a broken test setup. |
+| **Guard test** | A planned test that protects a rule correct code always meets, so it cannot fail first. Declared with a reason in the coverage report and approved by the human with the plan; its Red must pass instead of fail. Full adapter only. |
 | **Framework adapter** | The part of the server that knows how to list tests, run them, read results, classify failures, and run a single test for one specific test framework. |
 | **Test command** | The terminal command that runs the project's tests, the same one a developer would type. |
 
@@ -386,6 +387,7 @@ Each entry gives the purpose, a brief behavior description, and boundaries. Serv
 - **Takes:**
   1. an entry for every standard in the checklist: *covered* (citing existing tests), *missing* (with proposed tests), or *not applicable* (with a reason);
   2. tests derived directly from the requirements (name, input, expected outcome);
+     any proposed test may be marked a **guard test** with `guard: { reason }` (the rule it protects and why it cannot fail first); Full adapter only;
   3. in `alter` mode, the impact assessment of every related existing test.
 - **Behavior:** Applies the validation rules in [§9.3](#93-validation-rules-for-submit_coverage_report) and returns acceptance or a precise list of corrections. Each proposed test may name its test file; when it does not, the adapter proposes the conventional path (for Dart, `test/cart/discount_test.dart` for `lib/cart/discount.dart`).
 - **Boundary:** Verifies completeness and consistency only. Does **not** decide whether a cited test truly covers a standard; that remains the AI's judgment, visible to the human at approval.
@@ -429,6 +431,7 @@ Each entry gives the purpose, a brief behavior description, and boundaries. Serv
 - **Purpose:** Confirm that the active behavior's test is a valid Red and advance to `green`.
 - **Behavior:** Runs the target test itself, narrowed by its exact full name, which must resolve to exactly one test (a modify behavior keeps the existing test's full name). It then checks:
   - the test fails with an assertion failure (valid Red); a setup or compile error is a broken Red; a passing test is suspicious, and a modified test must fail against the current code;
+  - for an approved **guard test** the expectation is inverted: it must pass, and a failing or broken guard is a finding. All other checks below still apply;
   - the target source file's fingerprint is unchanged (otherwise: implementation belongs in Green);
   - the addition-only rule for add behaviors, and that all other tracked test files are unchanged; for modify and repair behaviors the diff is returned for information;
   - in Generic mode, a passing baseline is required, and a failing suite counts as a weaker, flagged Red.
@@ -641,7 +644,7 @@ Only after the core is stable. See the backlog in [§11](#11-backlog-out-of-scop
 2. **Honest "covered":** every cited existing test must exist in the discovered test list.
 3. **Enough evidence:** "covered" cites distinct existing tests. Below `minCount`, at least one cited existing test plus enough concrete proposals to fill the shortfall makes an accepted partial gap. A "missing" entry needs at least one concrete proposal, even if fewer than `minCount`; the human judges plan sufficiency.
 4. **Justified N/A:** "not applicable" requires a meaningful reason that a human can read.
-5. **Concrete tests:** every proposed and requirement-derived test has a nonblank name, input, and expected outcome. Proposed names are unique across the report and do not collide with discovered existing tests; modifications are declared only in impact entries. Any named test file lies inside the test directory. Generic proposals name a file because no adapter can infer one.
+5. **Concrete tests:** every proposed and requirement-derived test has a nonblank name, input, and expected outcome. Proposed names are unique across the report and do not collide with discovered existing tests; modifications are declared only in impact entries. Any named test file lies inside the test directory. Generic proposals name a file because no adapter can infer one. A guard test needs a nonblank reason, and Generic mode cannot declare guard tests.
 6. **Impact assessed (alter mode):** every discovered related Full-mode test appears exactly once as *unaffected* or *needs modification*, both with a nonblank reason. Every *needs modification* entry also carries a named requirement reference. Generic names are checked against saved snapshots but inventory completeness cannot be proven.
 7. **Retagging:** changing tags before plan compilation clears any accepted coverage report and requires resubmission.
 
@@ -687,6 +690,7 @@ Only after the core is stable. See the backlog in [§11](#11-backlog-out-of-scop
 - Out-of-phase call → "Session is in `approval`. Writing tests is only allowed in `red`. Next: get the plan approved."
 - Missing entry → "Standard 'numeric boundaries' has no entry in the report. Mark it covered (cite tests), missing (propose tests), or not applicable (give a reason)."
 - Suspicious Red → "The test passed before any implementation. It is either not testing the new behavior or the behavior already exists. Review the test."
+- Failing guard → "Guard test must pass on the current code; it was failed (assertion). Fix the test, or ask the human to reject the plan if the rule is not met yet."
 - Addition-only violation → "Existing lines in a test file were modified or deleted while adding a new test. Restore them, or declare the change through amend_plan."
 - Tampering → "A locked test changed during Green. Restore it or restart the cycle at Red."
 - Impacted test → "Green is paused: existing test X now fails. Decide: regression (fix the implementation) or obsolete by requirement (use amend_plan with the requirement it traces to)."
@@ -746,6 +750,7 @@ Deferred under the v1 assumption of uninterrupted sessions ([§5.3](#53-sessions
 - Additional Full adapters beyond Dart/Flutter.
 - Coverage-percentage tooling as an additional signal.
 - Mock / test data helper (planned placement below).
+- Human-controlled planning loop. Found in the first Milestone 10 walkthrough attempt (2026-11-23): the AI repeated `get_applicable_standards` and `suggest_additional_tests` several times, and the human had no way to stop it. A later version should let the human decide, through elicitation, whether to keep looking for additional tests or to stop with the current coverage, for example "no additional tests needed". The decision is the human's, never the AI's, and it must not weaken the coverage report validation in [§9.3](#93-validation-rules-for-submit_coverage_report).
 
 ### Planned placement: mock / test data helper
 The helper is an **on-demand, read-only tool** (working name `suggest_test_data`), not a step in the main flow.
@@ -842,6 +847,7 @@ The helper is an **on-demand, read-only tool** (working name `suggest_test_data`
 | 2026-11-20 | Failure classification gains a `runtime error` class, a Valid Red only when the exception originates in the target source file | Decided | Owner decision; stubs that throw are the common real Red |
 | 2026-11-20 | Modify and repair diffs are returned by `verify_green` and listed in the final summary, with no new gate | Decided | Owner decision |
 | 2026-11-20 | `write_test_file` refuses when the bound file exists but its approval snapshot is "absent" | Decided | Owner decision; prevents silent overwrite |
+| 2026-11-23 | Guard tests: declared with a reason in the coverage report, approved by the human with the plan, must pass in Red (then Green and Refactor as usual), listed in the final summary; Full adapter only, not in `amend_plan`. The guidance prompt tells the AI to add throwing stubs before `start_cycle` and to implement only the active behavior in Green | Decided | Owner decision (A+C) after the Milestone 10 walkthrough: a test that protects a rule correct code already meets could never pass Red, so the session could not reach `done` |
 
 ### Revision history
 - **v0.1:** first draft.
@@ -860,3 +866,5 @@ The helper is an **on-demand, read-only tool** (working name `suggest_test_data`
 - **v0.17:** Defined Milestone 8 amendment submission, separate approval, suspended-cycle ordering, repair evidence, multiple-impact exceptions, and Generic repair boundary.
 - **v0.18:** Elicited human decisions replace `humanConfirmed`; threat model; resume wording, `configure_session` and `done` clarified; target defined as one source file; runtime-error Red class; modify and repair diffs in the final summary; overwrite guard for absent bound files. Code not yet changed.
 - **v0.19:** Session signing (HMAC, per-user key) dropped; the session file is trusted and an invalid file means a new session; signing-key open question removed. The code rework for the v0.18 and v0.19 decisions is implemented (elicitation, runtime-error Red, diffs in the final summary, write guard, BOM and path fixes).
+- **v0.20:** Backlog: human-controlled planning loop (§11), from the first Milestone 10 walkthrough attempt. Implementation note: human decisions are still collected by elicitation, now through the multi-round-trip `input_required` flow of protocol revision 2026-07-28.
+- **v0.21:** Guard tests (decision 2026-11-23): §4 glossary, §6.5, §6.12, §9.3 rule 5, §10.2.

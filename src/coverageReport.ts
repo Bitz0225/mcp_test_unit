@@ -5,7 +5,10 @@ import type { CoverageReport } from './sessionSchema.js';
 import { selectStandards } from './standardsCatalog.js';
 
 const testRefSchema = z.object({ filePath: z.string(), name: z.string() });
-const proposedTestSchema = z.object({ name: z.string(), input: z.string(), expectedOutcome: z.string(), filePath: z.string().optional() });
+const proposedTestSchema = z.object({
+  name: z.string(), input: z.string(), expectedOutcome: z.string(), filePath: z.string().optional(),
+  guard: z.object({ reason: z.string() }).optional(),
+});
 const decisionSchema = z.object({
   id: z.string(), status: z.enum(['covered', 'missing', 'not-applicable']),
   existingTests: z.array(testRefSchema).optional(), proposedTests: z.array(proposedTestSchema).optional(), reason: z.string().optional(),
@@ -38,6 +41,7 @@ function validateProposals(tests: ProposedTest[], label: string, corrections: st
       if (existingNames.has(proposed.name)) corrections.push(`${at} collides with existing test "${proposed.name}". Put modifications in the impact assessment.`);
       names.add(proposed.name);
     }
+    if (proposed.guard && !nonblank(proposed.guard.reason)) corrections.push(`${at} is a guard test and needs a reason: the rule it protects and why it cannot fail first.`);
   }
 }
 
@@ -126,6 +130,7 @@ export function validateCoverageReport(session: SessionRecord, input: Input): { 
       if (!isNormalizedPathUnder(proposed.filePath, directory)) corrections.push(`Proposed test "${proposed.name}" filePath must be inside the configured test directory.`);
     }
     if (generic && existingNames.has(proposed.name)) corrections.push(`Proposed test "${proposed.name}" collides with an existing test in the Generic inventory. Use a new name.`);
+    if (generic && proposed.guard) corrections.push(`Proposed test "${proposed.name}" is a guard test. Guard tests need Full adapter per-test results; remove guard in Generic mode.`);
   }
   if (corrections.length) return { corrections };
   return { corrections: [], report: { standards: normalized, requirementTests: input.requirementTests, impact: input.impact } };

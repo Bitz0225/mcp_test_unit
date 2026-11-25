@@ -47,11 +47,14 @@ export const configurationSchema = z.strictObject({
 });
 
 const testReferenceSchema = z.strictObject({ filePath: z.string(), name: z.string() });
+/** A guard test protects a rule that correct code always meets, so it must pass in Red (guide §5.5). Approved with the plan. */
+const guardSchema = z.strictObject({ reason: z.string() });
 const proposedTestSchema = z.strictObject({
   name: z.string(),
   input: z.string(),
   expectedOutcome: z.string(),
   filePath: z.string().optional(),
+  guard: guardSchema.optional(),
 });
 
 export const coverageReportSchema = z.strictObject({
@@ -85,6 +88,7 @@ const addBehaviorSchema = z.strictObject({
     z.strictObject({ type: z.literal('amendment'), requirementReference: z.string() }),
   ]),
   test: plannedAddTestSchema,
+  guard: guardSchema.optional(),
 });
 const changeBehaviorSchema = z.strictObject({
   id: z.string().optional(),

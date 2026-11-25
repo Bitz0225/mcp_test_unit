@@ -84,11 +84,12 @@ export async function suggestAdditionalTests(projectRoot: string, raw: unknown) 
     return `${testDirectory}/${target}_test.dart`;
   };
   const plannedTest = ({ name, input, expectedOutcome }: ProposedTest) => ({ name, input, expectedOutcome });
+  const guard = (test: ProposedTest) => (test.guard ? { guard: test.guard } : {});
   const behaviors: PlanBehavior[] = [
     ...report.standards.flatMap((standard) => (standard.proposedTests ?? []).map((test) => ({
-      kind: 'add' as const, source: { type: 'standard' as const, id: standard.id }, filePath: proposedPath(test), test: plannedTest(test),
+      kind: 'add' as const, source: { type: 'standard' as const, id: standard.id }, filePath: proposedPath(test), test: plannedTest(test), ...guard(test),
     }))),
-    ...report.requirementTests.map((test) => ({ kind: 'add' as const, source: { type: 'requirement' as const }, filePath: proposedPath(test), test: plannedTest(test) })),
+    ...report.requirementTests.map((test) => ({ kind: 'add' as const, source: { type: 'requirement' as const }, filePath: proposedPath(test), test: plannedTest(test), ...guard(test) })),
     ...report.impact.filter((item) => item.status === 'needs-modification').map((item) => ({
       kind: 'modify' as const,
       source: { type: 'impact' as const, requirementReference: item.requirementReference! },
@@ -130,7 +131,7 @@ export async function askPlanDecision(
   if (session.state.phase !== 'approval') throw phaseError(session, 'approve_plan', 'approval');
   const amendment = session.state.amendment;
   const view = (amendment ? amendment.proposed : session.state.draftPlan)
-    .map((item) => `- ${item.kind} ${item.filePath} :: ${item.test.name}`)
+    .map((item) => `- ${item.kind} ${item.filePath} :: ${item.test.name}${item.kind === 'add' && item.guard ? ` [guard: ${item.guard.reason}]` : ''}`)
     .join('\n') || '(no behaviors)';
   const title = amendment ? 'Approve or reject this plan amendment' : 'Approve or reject this test plan';
   const human = await askApproval(ctx, `${title} for ${identifier}:\n\n${view}`);

@@ -2,17 +2,26 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type * as z from 'zod/v4';
 import type { ElicitParams, ElicitResponse } from '../src/humanDecision.ts';
 
-/** Shared test helpers. Fake handler contexts stand in for an MCP client's elicitation answer. */
+/**
+ * Shared test helpers. A fake handler context stands in for a client retrying the call with the human's answer:
+ * it answers whatever key the server asks for with the same response.
+ */
 export function human(content: ElicitResponse['content'], action: ElicitResponse['action'] = 'accept') {
-  const asked: ElicitParams[] = [];
-  return { asked, mcpReq: { elicitInput: async (params: ElicitParams): Promise<ElicitResponse> => { asked.push(params); return { action, content }; } } };
+  const answer: ElicitResponse = { action, ...(content ? { content } : {}) };
+  return { mcpReq: { inputResponses: new Proxy({}, { get: () => answer }) as Record<string, unknown> } };
+}
+
+/** The elicitation questions in an `input_required` tool result (the first round, before the human answers). */
+export function questions(result: unknown): ElicitParams[] {
+  const requests = (result as { resultType?: string; inputRequests?: Record<string, { params: ElicitParams }> });
+  if (requests.resultType !== 'input_required' || !requests.inputRequests) throw new Error('Expected an input_required result.');
+  return Object.values(requests.inputRequests).map((request) => request.params);
 }
 export const approves = (comment?: string) => human({ decision: 'approve', ...(comment ? { comment } : {}) });
 export const rejects = (comment?: string) => human({ decision: 'reject', ...(comment ? { comment } : {}) });
-export const confirms = () => human({ confirm: 'confirm' });
-export const declines = () => human({ confirm: 'decline' });
+export const confirms = () => human(undefined);
+export const declines = () => human(undefined, 'decline');
 export const dismissed = () => human(undefined, 'cancel');
-export const unsupported = () => ({ mcpReq: { elicitInput: async (): Promise<ElicitResponse> => { throw new Error('Client does not support elicitation'); } } });
 
 type ToolResult = { isError?: boolean; content: { type: string; text: string }[] };
 type RegisteredTool = {

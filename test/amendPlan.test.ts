@@ -9,7 +9,8 @@ import { amendPlan, unapprovedImpacts } from '../src/amendPlan.ts';
 import { startCycle } from '../src/cycle/start.ts';
 import { registerApprovePlanTool } from '../src/tools/approvePlan.ts';
 import { registerAmendPlanTool } from '../src/tools/amendPlan.ts';
-import { approves, rejects, confirms, declines, unsupported, registeredTool, view, type SessionAction } from './helpers.ts';
+import { approves, rejects, confirms, declines, questions, registeredTool, view, type SessionAction } from './helpers.ts';
+import { NeedsHumanInput } from '../src/humanDecision.ts';
 import type { ReferenceImpact } from '../src/sessionSchema.ts';
 
 const oldSource = "test('old value', () => {});\n";
@@ -54,8 +55,7 @@ async function withAmendment(action: SessionAction, guarantees: 'full' | 'reduce
 
 test('amendment needs the human to confirm by elicitation and preserves state on invalid evidence or refusal', async () => {
   await withAmendment(async (root: string, identifier: string) => {
-    await assert.rejects(amendPlan(root, { identifier, behaviors: [repair] }), /elicitation/);
-    await assert.rejects(amendPlan(root, { identifier, behaviors: [repair] }, unsupported()), /elicitation/);
+    await assert.rejects(amendPlan(root, { identifier, behaviors: [repair] }), NeedsHumanInput);
     const refused = view(await amendPlan(root, { identifier, behaviors: [repair] }, declines()));
     assert.equal(refused.accepted, false);
     assert.equal(refused.humanConfirmed, false);
@@ -74,8 +74,7 @@ test('approval locks appended repair, preserves approved behavior, and suspends 
     registerApprovePlanTool(server, root);
     const submit = JSON.parse((await registeredTool(server, 'amend_plan').handler({ identifier, behaviors: [repair] }, confirms())).content[0].text);
     assert.equal(submit.currentPhase, 'approval');
-    const noChannel = await registeredTool(server, 'approve_plan').handler({ identifier });
-    assert.equal(noChannel.isError, true);
+    assert.match(questions(await registeredTool(server, 'approve_plan').handler({ identifier }))[0].message, /plan amendment/);
     const original = (await loadSession(root, identifier)).state.behaviors[0];
     const approved = JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, approves())).content[0].text);
     assert.equal(approved.currentPhase, 'ready');

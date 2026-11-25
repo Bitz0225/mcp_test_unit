@@ -1,6 +1,6 @@
 ﻿# Unit Test Helper MCP Server implementation checklist
 
-Updated: 2026-11-21. Overall status: Milestones 0–9 verified; owner signed off Milestones 8 and 9 on 2026-11-21. Behaviour-preserving refactor committed on branch `refactor/typed-session-state` (`dd9b5e7`). Next: Milestone 10 (guidance prompt).
+Updated: 2026-11-23. Overall status: Milestones 0–9 verified; owner signed off Milestones 8 and 9 on 2026-11-21. The refactor, the Milestone 10 guidance prompt and the Generic note fix were merged into `main` through PR #1 (`5b090d4`). Owner signed off Milestone 10 on 2026-11-23 with a recorded deviation: the walkthrough ran from start to 19 of 22 behaviors but did not reach `done` (see V-006). `ping` and `npm run call` removed. Next: walkthrough follow-ups and backlog items the owner names.
 
 ## Purpose and scope
 
@@ -135,13 +135,18 @@ The guide's §13 has no open questions. The following repository-level decisions
   - Verification plan: completion/deletion ordering, unrelated session preservation, and source/test preservation.
   - Evidence: `deleteSession` in `src/sessionStore.ts` and `completeSession` in `src/sessionCleanup.ts`; both `done` paths (`verifyRefactor` in `src/cycle/refactor.ts`, empty-plan approval in `decidePlan` in `src/plan.ts`) return `finalSummary` plus `sessionFileDeleted`, then delete only `test_sessions/<id>.json`; a failed delete is reported via `cleanupError`. `npm test` 69 passed, including a Generic cycle that ends with an empty `test_sessions/` and untouched test and source files, and store tests for unrelated-session preservation and invalid/missing identifiers. Flutter cycle and amendment demos (2026-11-21, Flutter 3.50.1) both reached `done` and printed PASS. Owner signed off on 2026-11-21.
 
-- [ ] REQ-011 [pending] Provide a guidance prompt that leads a fresh AI session through the prescribed workflow and boundaries.
+- [x] REQ-011 [verified with owner waiver] Provide a guidance prompt that leads a fresh AI session through the prescribed workflow and boundaries.
   - Why: make the tool sequence usable without weakening server enforcement.
   - Source: `guide.md` §§5.1–5.2, 8.2 Milestone 10, 10.
   - Dependencies: REQ-002 through REQ-010.
   - Acceptance: prompt describes the ordered workflow and next steps, omits catalog contents, and contradicts no scope or safety boundary; a fresh AI session can complete a workflow using prompt plus tools.
   - Verification plan: inspect prompt against guide §§5, 9, 10 and perform a fresh-session walkthrough.
-  - Evidence: Not yet verified.
+  - Evidence:
+    - Code: `src/guidancePrompt.ts` registers the `unit_test_workflow` prompt.
+    - Tests: `test/guidancePrompt.test.ts` checks the order, the boundaries and that no catalog content is present. `npm test` 75/75.
+    - Inspector: `prompts/list` shows `unit_test_workflow`.
+    - Merged into `main` through PR #1 (`5b090d4`).
+    - Fresh-session walkthrough (V-006), 2026-11-23: passed on owner waiver, see V-006 and the walkthrough findings below. Owner signed off Milestone 10.
 
 ### Dispositions
 
@@ -151,6 +156,7 @@ The guide's §13 has no open questions. The following repository-level decisions
 | Session recovery, abandoned-session cleanup/expiry, persistent project settings | Deferred | v1 assumes uninterrupted sessions; existing files remain inspectable. | `guide.md` §§5.3, 11, 13 |
 | Test-level change detection; project/client-supplied standards | Deferred | v1 uses snapshot + diff and server-shipped catalog. | `guide.md` §§5.5, 7, 11, 13 |
 | Issue-tracker requirement fetching, expanded catalog, other adapters/extensions | Deferred until core is stable | Extras are outside v1 and follow the “new tool or opt-in setting” boundary. | `guide.md` §§8.2 Milestone 11, 11 |
+| Human-controlled planning loop (the human can stop repeated `get_applicable_standards` / `suggest_additional_tests` rounds) | Deferred to a later version | Requested by the owner after the first Milestone 10 walkthrough attempt (2026-11-23). | `guide.md` §11 (v0.20) |
 | Widget, integration, and end-to-end test management | Excluded | The server handles unit tests only; widget results may appear as non-blocking warnings in full-suite runs. | `guide.md` §§2, 5.5, 9.2 |
 
 ## Intended workflow
@@ -185,7 +191,7 @@ The project uses Node's built-in test runner via `npm test`. Dart/Flutter integr
 
 | Check ID / requirement IDs | Type | Command or method and scenarios | Expected result | Actual result / evidence | Status |
 | --- | --- | --- | --- | --- | --- |
-| V-001 / REQ-001 | Manual integration | User ran `npm install`, `npm run inspect`, and `npm run call` | Inspector lists `ping`; call returns `pong` | User confirmed all three commands passed. | Verified (user-reported) |
+| V-001 / REQ-001 | Manual integration | User ran `npm install`, `npm run inspect`, and `npm run call` | Inspector lists `ping`; call returns `pong` | User confirmed all three commands passed. `ping` and `npm run call` were removed on 2026-11-23 after Milestone 10, as decided. | Verified (user-reported) |
 | V-002 / REQ-002 | Automated | `npm test` | Adapter command generation, result parsing/classification, widget warning mapping, Generic exit-code behavior, five-minute policy, timeout handling, and safe argument passing work | 7 tests passed on Windows, 0 failed. One earlier combined invocation hit transient `spawn EPERM`; standalone rerun passed. | Passed |
 | V-007 / REQ-002 | Adapter integration | `scripts/verify-flutter-adapter.ps1` runs the pass, assertion-failure, and setup-error fixtures through the adapter on Windows | Real runner output is classified correctly on the installed SDK versions, including Windows launcher behavior | Owner-provided output: pass case exit 0; assertion case exit 1 and `failureKind: assertion`; compile case exit 1 and `failureKind: setup`; all three report `framework: flutter`, no timeout, and script PASS. | Passed (user-reported output) |
 | V-008 / REQ-003 | Automated + tool-handler demonstration | `npm test` exercises session JSON create/readback and invokes the registered `create_session` and `get_status` handlers | One-target sessions persist under the configured root and status is returned by identifier; collisions and unsafe paths are rejected | 15 tests passed, 0 failed; session-specific cases cover ordered JSON, identifier, current phase, next step, collision guidance, damaged file, and root-boundary symlink refusal. | Passed |
@@ -196,19 +202,39 @@ The project uses Node's built-in test runner via `npm test`. Dart/Flutter integr
 | V-012 / REQ-005 | Automated + MCP Inspector | `npm test`, then `npm run inspect` | Catalog filters exactly, rejects unknown tags, stays read-only, and Inspector lists `get_applicable_standards` with `identifier` and `tags` inputs | `npm test`: 25 passed, 0 failed; direct registered-handler test passed. Agent-run Inspector was blocked by `ENOTCACHED`; owner-run listing shows the tool and both required inputs. | Passed (automated and owner-run evidence) |
 | V-004 / REQ-005, REQ-006 | Automated | Catalog filtering/read-only and coverage report validation cases | Correct filtered catalog; inconsistent reports rejected actionably | `npm test`: 33 passed, 0 failed, including focused coverage-report validation and registered-handler tests. | Passed |
 | V-013 / REQ-006 | MCP Inspector | `npm run inspect` | Inspector lists `submit_coverage_report` with its required structured report inputs | Agent-run attempt returned `ENOTCACHED`; owner-run output lists the tool, required report arrays, and nested test reference and proposal fields. | Passed (owner-run evidence) |
-| V-005 / REQ-007–REQ-009 | Automated + manual workflow | Approval gates, phase transitions, Red/Green/Refactor, tamper checks, amendments and repair | Only approved ordered transitions succeed; protected-test changes block | `npm test` 69 passed; Flutter cycle and amendment demos printed PASS (2026-11-21, Flutter 3.50.1). | Passed |
+| V-005 / REQ-007–REQ-009 | Automated + manual workflow | Approval gates, phase transitions, Red/Green/Refactor, tamper checks, amendments and repair | Only approved ordered transitions succeed; protected-test changes block | `npm test` 69 passed; Flutter cycle and amendment demos printed PASS (2026-11-21, Flutter 3.50.1). 2026-11-23: guard tests added; `npm test` 79/79 and both demos PASS again. | Passed |
 | V-014 / REQ-008 | Automated + Flutter integration + MCP inspection | `npm test`; `node --import tsx scripts/flutter-cycle-demo.js`; `npm run inspect` | Cycle checks pass; real Flutter Red/Green/Refactor completes; all Milestone 7 tools are listed | 2026-11-21 rerun after the refactor (macOS, Flutter 3.50.1): 69 passed, 0 failed; demo printed `PASS Milestone 7 Flutter Red Green Refactor`; Inspector listed all 16 tools. | Passed |
 | V-015 / REQ-009, REQ-010 | Automated + Flutter integration + MCP inspection | `npm test`; `node --import tsx scripts/flutter-amendment-demo.js`; `scripts/verify-flutter-adapter.mjs`; `scripts/verify-discovery.mjs`; `npm run inspect`; `npm run call` | Amendment, separate approval, suspended-cycle repair and resume complete on a real Full adapter; session file removed at done | 2026-11-21 (macOS, Flutter 3.50.1 / Dart 3.14.0): every script printed PASS; Inspector listed 16 tools; `call` returned `pong`. Fixture `pubspec.lock` updated for Flutter 3.50; `runDartTests` now resolves symlinked project roots. | Passed |
-| V-006 / REQ-011 | Manual fresh-session walkthrough | Use guidance prompt with tools to finish a session | Fresh session follows workflow and boundaries | Not run; prompt/tools do not exist | Pending |
+| V-006 / REQ-011 | Manual fresh-session walkthrough | Use guidance prompt with tools to finish a session | Fresh session follows workflow and boundaries | 2026-11-23, owner-run on a Flutter project (`lib/cart/discount.dart`). A fresh AI session using the prompt and tools went from `create_session` through approval and completed 19 of 22 behaviors through Red, Green and Refactor; all 19 tests pass. It did not reach `done`: b5, b13 and b22 passed on their first Red run, so `verify_red` rejected them, and v1 has no way to accept or drop them. The criterion "complete a workflow" is therefore not fully met. | Passed (owner waiver) |
 
 ## Progress and handoff
 
-- Current work: Milestones 0–9 are verified and signed off. The behaviour-preserving refactor (IMPLEMENTATION.md §5) is committed on `refactor/typed-session-state` (`dd9b5e7`). REQ-011 (Milestone 10) is pending.
-- Remaining verification: rerun the Flutter demos on Windows with Flutter 3.50 (so far only macOS has been verified on 3.50). The deferred Generic-mode note on five tools' error responses is tracked in IMPLEMENTATION.md §6.
-- Next action: start Milestone 10 (guidance prompt) after the owner's go-ahead; remove `ping` after Milestone 10.
+- Current work:
+  - Milestones 0–10 are signed off; Milestone 10 on owner waiver (V-006).
+  - `ping` and `npm run call` are removed; the server lists 15 tools.
+- Remaining verification:
+  - A rerun of the Flutter demos on Windows with Flutter 3.50. So far only macOS has been verified on 3.50.
+- Next action: the owner picks from the walkthrough findings below and from guide §11. Nothing in §11 is built until the owner names it.
+
+### Milestone 10 walkthrough findings (2026-11-23)
+
+| # | Finding | State |
+| --- | --- | --- |
+| W-1 | On protocol revision 2026-07-28 the SDK refuses `elicitInput` mid-request, so `configure_session`, `approve_plan` and `amend_plan` failed. | Fixed: multi-round-trip `inputRequired` flow in `src/humanDecision.ts` |
+| W-2 | The approval form shows a Decision field and the client's own Accept/Decline buttons, which reads as two questions. | Fixed: the approval form says Accept sends the chosen Decision; confirmation forms (`configure_session` Generic command, `amend_plan`) have no field, and the client's Accept or Decline is the answer |
+| W-3 | Error "did not give a decision" did not say what the client sent. | Fixed: the error names the client's action and fields; raw answer logged to stderr |
+| W-4 | The AI used `framework: flutter_test`, which put the session in Generic mode and asked for a command confirmation. | Fixed: `configure_session` treats `flutter_test` as `flutter` (Full adapter), and its description names `dart`/`flutter` |
+| W-5 | Tests that pass on their first Red run (b5, b13, b22) are rejected, and v1 cannot accept or drop them, so the session cannot reach `done`. They passed because earlier Green steps implemented more than their own behavior. | Decided A+C (2026-11-23) and implemented: guard tests declared in the coverage report and approved with the plan must pass in Red; the prompt says to implement only the active behavior in Green |
+| W-6 | `start_cycle` hashed the source before the AI added the function signatures that the new tests need to compile, and there is no reset, so the first session was abandoned and its file moved by hand on the owner's choice. | Prompt guidance added (throwing stubs before `start_cycle`); session cancel is already in guide §11 |
+| W-8 | After the multi-round-trip change, does a client without elicitation still get refused (CLAUDE.md §4)? | Verified: the SDK refuses before anything is recorded, with `-32021` (missing elicitation capability) on 2026-07-28 and a tool error "Cannot request input…" on 2025-era clients (raw stdio check, 2026-11-24) |
+| W-7 | The AI repeated `get_applicable_standards` and `suggest_additional_tests` with no way for the human to stop it. | Backlog: guide §11 (v0.20) |
 
 | Checkpoint | Requirement / question IDs | Change, answer, or result | Evidence |
 | --- | --- | --- | --- |
+| 2026-11-23 | REQ-006–REQ-008, REQ-011 / W-5, W-6 | Owner decided guard tests plus cycle guidance (A+C). Added `guard: { reason }` to proposed tests and add behaviors, the inverted Red check for guards, `guardTests` in the final summary, and three prompt rules. Guide v0.21; CLAUDE.md and AGENTS.md updated. | `npm test` 79/79, including `test/guard.test.ts` (Full cycle on a fake `dart`; fails on the old `verify_red`) |
+| 2026-11-23 | REQ-011 / V-006 | Owner ran the fresh-session walkthrough and signed off Milestone 10 on waiver: 19 of 22 behaviors completed, `done` not reached (findings W-1 to W-7). Removed `ping` and the `npm run call` script. | Owner report; `npm test` 75/75; `npm run inspect` lists 15 tools |
+| 2026-11-23 | REQ-007, REQ-009 / V-006 | The first walkthrough attempt was blocked: on protocol revision 2026-07-28 the SDK refuses `ctx.mcpReq.elicitInput` mid-request. `src/humanDecision.ts` now uses the multi-round-trip flow: it returns `inputRequired(...)` and reads the answer from `inputResponses` on the retried call. 2025-era clients go through the SDK's legacy shim. Each answer key is a hash of the question, so an answer is never applied to a changed proposal. | Raw stdio check of `configure_session`: the old code fails with the reported error; the new code completes on both eras (`input_required`, then `human-confirmed`; legacy sends a real `elicitation/create`). `npm test` 75/75; both Flutter demos PASS |
+| 2026-11-23 | REQ-011 / V-006 | PR #1 merged into `main`. It adds the `unit_test_workflow` guidance prompt, the Generic note on every error, and shares the cycle impact check. Milestone 10 is waiting for the fresh-session walkthrough. | `5b090d4`; `npm test` 75/75; Inspector `prompts/list` shows `unit_test_workflow` |
 | 2026-11-21 | REQ-009, REQ-010 / V-003, V-005, V-014, V-015 | Owner signed off Milestones 8 and 9. Completed the behaviour-preserving refactor (typed strict session schema, shared helpers, `src/cycle/` split, type-checked TS tests) and fixed symlinked-root path matching in `runDartTests`. | `dd9b5e7` on `refactor/typed-session-state`; typecheck clean; `npm test` 69/69; Flutter 3.50.1 demos and verifiers PASS; Inspector lists 16 tools |
 | 2026-11-11 | REQ-003 / Q-M2-001 | Added single-file session persistence, `create_session`, `get_status`, and the owner-decided refusal for distinct target paths that normalize to the same identifier. Bound project root to server working directory. | `src/sessionStore.ts`; `src/tools/createSession.ts`; `src/tools/getStatus.ts`; `npm test` → 15 passed, 0 failed; owner decisions; `guide.md` §5.3 and §13 |
 | 2026-11-11 | REQ-003 / V-009 | Owner ran the MCP Inspector tool listing and supplied output showing both Milestone 2 tools and their input schemas. | Owner-provided `npm run inspect` output |
