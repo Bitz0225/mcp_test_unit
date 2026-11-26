@@ -70,10 +70,32 @@ export function askApproval(ctx: HandlerContext, message: string): HumanDecision
   return { decision, ...(comment ? { comment } : {}) };
 }
 
+export type CoverageDecision = { decision: 'stop' | 'keep-looking'; comment?: string };
+
+/** Asks the human whether the current coverage is enough ("stop") or the AI should look for more tests ("keep-looking", which needs a comment). */
+export function askCoverageDecision(ctx: HandlerContext, message: string): CoverageDecision {
+  const answer = ask(ctx, {
+    message: `${message}\n\nChoose stop to compile the plan with this coverage, or keep-looking and say what is still missing, then press Accept to send it. Decline or Cancel sends nothing and records nothing.`,
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        decision: { type: 'string', title: 'Decision', enum: ['stop', 'keep-looking'] },
+        comment: { type: 'string', title: 'What is still missing (required for keep-looking)' },
+      },
+      required: ['decision'],
+    },
+  });
+  const decision = answer.content?.decision;
+  if (answer.action !== 'accept' || (decision !== 'stop' && decision !== 'keep-looking')) throw new HumanDecisionError(`The human did not give a decision. ${received(answer)} Nothing was recorded. If the human saw no form, the client is not showing elicitation requests; otherwise ask the human to choose stop or keep-looking, then call this tool again.`);
+  const comment = typeof answer.content?.comment === 'string' ? answer.content.comment.trim() : '';
+  if (decision === 'keep-looking' && !comment) throw new HumanDecisionError('The human chose keep-looking without saying what is missing. Nothing was recorded. Ask the human for a comment, then call this tool again.');
+  return { decision, ...(comment ? { comment } : {}) };
+}
+
 /** Asks the human to confirm or decline something. Only an accepted form with confirm chosen counts; anything else is a decline. */
 export function askConfirmation(ctx: HandlerContext, message: string): boolean {
   const answer = ask(ctx, {
-    message: `${message}\n\nPress Accept to confirm, or Decline to refuse.`,
+    message: `${message}\n\nChoose confirm in Confirm, then press Accept to send it. Decline or Cancel refuses.`,
     requestedSchema: { type: 'object', properties: { confirm: { type: 'string', title: 'Confirm', enum: ['confirm', 'decline'] } }, required: ['confirm'] },
   });
   return answer.action === 'accept' && answer.content?.confirm === 'confirm';

@@ -14,7 +14,14 @@ type ReportInput = z.input<typeof coverageReportInputSchema>;
 import { suggestAdditionalTests, validateEditedPlan } from '../src/plan.ts';
 import { registerSuggestAdditionalTestsTool } from '../src/tools/suggestAdditionalTests.ts';
 import { registerApprovePlanTool } from '../src/tools/approvePlan.ts';
-import { approves, rejects, dismissed, questions, registeredTool, view, type SessionAction } from './helpers.ts';
+import { approves, keepsLooking, stops, rejects, dismissed, questions, registeredTool, view, type SessionAction } from './helpers.ts';
+
+/** Calls suggestAdditionalTests with the human choosing stop; narrows the result to the compiled-plan branch. */
+async function compile(root: string, identifier: string) {
+  const result = await suggestAdditionalTests(root, { identifier }, stops());
+  if ('planCompiled' in result) throw new Error('Expected a compiled plan.');
+  return result;
+}
 
 async function withSession(action: SessionAction) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-plan-'));
@@ -56,7 +63,7 @@ async function report(root: string, identifier: string) {
 test('compiles only accepted gaps, requirement tests, and modifications with an approval view', async () => {
   await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
-    const result = await suggestAdditionalTests(root, { identifier });
+    const result = await compile(root, identifier);
     assert.equal(result.currentPhase, 'approval');
     assert.deepEqual(result.approvalView.behaviors.map(({ kind, source }) => [kind, source.type]), [
       ['add', 'standard'], ['add', 'requirement'], ['modify', 'impact'],
@@ -72,13 +79,13 @@ test('compiles only accepted gaps, requirement tests, and modifications with an 
     const saved = await loadSession(root, identifier);
     assert.deepEqual(saved.state.draftPlan, result.approvalView.behaviors);
     assert.equal(saved.state.planLocked, false);
-    await assert.rejects(suggestAdditionalTests(root, { identifier }), /only allowed in propose.*approval/);
+    await assert.rejects(suggestAdditionalTests(root, { identifier }, stops()), /only allowed in propose.*approval/);
   });
 });
 
 test('requires accepted report and registered handler gives phase guidance', async () => {
   await withSession(async (root: string, identifier: string) => {
-    await assert.rejects(suggestAdditionalTests(root, { identifier }), /No accepted coverage report/);
+    await assert.rejects(suggestAdditionalTests(root, { identifier }, stops()), /No accepted coverage report/);
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerSuggestAdditionalTestsTool(server, root);
     const handler = registeredTool(server, 'suggest_additional_tests').handler;
@@ -91,7 +98,7 @@ test('requires accepted report and registered handler gives phase guidance', asy
 test('edited plan may change details and order but must retain required gap and impact behaviors', async () => {
   await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
-    const { approvalView } = await suggestAdditionalTests(root, { identifier });
+    const { approvalView } = await compile(root, identifier);
     const session = await loadSession(root, identifier);
     const validate = (plan: PlanBehavior[]) => validateEditedPlan(session.state.coverageReport, plan, session.state.relatedTests ?? [], session.state.tags, false, session.snapshots);
     // edited[0] is the requirement add behavior (b2).
@@ -111,7 +118,7 @@ test('edited plan may change details and order but must retain required gap and 
 test('approval is collected by elicitation: no channel, dismissal or an invalid plan changes nothing; approval locks the plan', async () => {
   await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
-    await suggestAdditionalTests(root, { identifier });
+    await suggestAdditionalTests(root, { identifier }, stops());
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerApprovePlanTool(server, root);
     const handler = registeredTool(server, 'approve_plan').handler;
@@ -148,7 +155,7 @@ test('approval is collected by elicitation: no channel, dismissal or an invalid 
 test('human rejection returns to propose and requires a fresh report', async () => {
   await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
-    await suggestAdditionalTests(root, { identifier });
+    await suggestAdditionalTests(root, { identifier }, stops());
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerApprovePlanTool(server, root);
     const result = JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, rejects('Cover the cap boundary.'))).content[0].text);
@@ -165,7 +172,7 @@ test('human rejection returns to propose and requires a fresh report', async () 
 test('approval records an absent bound file before any test write', async () => {
   await withSession(async (root: string, identifier: string) => {
     await report(root, identifier);
-    await suggestAdditionalTests(root, { identifier });
+    await suggestAdditionalTests(root, { identifier }, stops());
     const draft = await loadSession(root, identifier);
     draft.state.draftPlan[0] = { ...draft.state.draftPlan[0], filePath: 'test/new_test.dart' };
     await saveSession(root, identifier, draft);
@@ -191,7 +198,7 @@ test('a guard test is carried into the draft plan and marked in the approval que
       ],
     });
     assert.equal(accepted.accepted, true);
-    await suggestAdditionalTests(root, { identifier });
+    await suggestAdditionalTests(root, { identifier }, stops());
     assert.deepEqual(view((await loadSession(root, identifier)).state.draftPlan[0]).guard, { reason: 'Protects R6.' });
     const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
     registerApprovePlanTool(server, root);
@@ -199,5 +206,59 @@ test('a guard test is carried into the draft plan and marked in the approval que
     assert.match(asked[0]!.message, /threshold uses subtotal \[guard: Protects R6\.\]/);
     const approved = JSON.parse((await registeredTool(server, 'approve_plan').handler({ identifier }, approves())).content[0]!.text);
     assert.deepEqual(approved.behaviors[0].guard, { reason: 'Protects R6.' });
+  });
+});
+
+test('suggest_additional_tests asks the human first and records nothing until they answer', async () => {
+  await withSession(async (root: string, identifier: string) => {
+    await report(root, identifier);
+    const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
+    registerSuggestAdditionalTestsTool(server, root);
+    const handler = registeredTool(server, 'suggest_additional_tests').handler;
+    const asked = questions(await handler({ identifier }));
+    assert.equal(asked.length, 1);
+    assert.match(asked[0]!.message, /Stop here, or should the AI keep looking.*new edge/s);
+    const session = await loadSession(root, identifier);
+    assert.equal(session.state.phase, 'propose');
+    assert.notEqual(session.state.coverageReport, null);
+  });
+});
+
+test('stop compiles the plan; keep-looking clears the report, stays in propose and returns the human comment', async () => {
+  await withSession(async (root: string, identifier: string) => {
+    await report(root, identifier);
+    const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
+    registerSuggestAdditionalTestsTool(server, root);
+    const handler = registeredTool(server, 'suggest_additional_tests').handler;
+    const more = JSON.parse((await handler({ identifier }, keepsLooking('Add a negative-quantity case.'))).content[0]!.text);
+    assert.equal(more.planCompiled, false);
+    assert.equal(more.humanComment, 'Add a negative-quantity case.');
+    assert.equal(more.currentPhase, 'propose');
+    assert.match(more.guidance, /resubmit the coverage report/);
+    const kept = await loadSession(root, identifier);
+    assert.equal(kept.state.coverageReport, null);
+    assert.deepEqual(kept.state.draftPlan, []);
+    await assert.rejects(suggestAdditionalTests(root, { identifier }, stops()), /No accepted coverage report/);
+    await report(root, identifier);
+    const stopped = JSON.parse((await handler({ identifier }, stops())).content[0]!.text);
+    assert.equal(stopped.currentPhase, 'approval');
+    assert.equal(stopped.approvalView.behaviors.length, 3);
+  });
+});
+
+test('keep-looking without a comment, decline and cancel record nothing', async () => {
+  await withSession(async (root: string, identifier: string) => {
+    await report(root, identifier);
+    const server = new McpServer({ name: 'plan-test', version: '1.0.0' });
+    registerSuggestAdditionalTestsTool(server, root);
+    const handler = registeredTool(server, 'suggest_additional_tests').handler;
+    for (const [answer, message] of [[keepsLooking(), /without saying what is missing/], [dismissed(), /did not give a decision/]] as const) {
+      const result = await handler({ identifier }, answer);
+      assert.equal(result.isError, true);
+      assert.match(result.content[0]!.text, message);
+      const session = await loadSession(root, identifier);
+      assert.equal(session.state.phase, 'propose');
+      assert.notEqual(session.state.coverageReport, null);
+    }
   });
 });

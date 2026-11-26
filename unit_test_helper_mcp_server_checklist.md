@@ -229,7 +229,7 @@ The project uses Node's built-in test runner via `npm test`. Dart/Flutter integr
 | W-9 | Second Windows walkthrough (checkout price calculator, 17 behaviors incl. 5 guard tests): the AI abandoned the first session and deleted its draft files by hand. | Backlog: session cancel, guide §11 (second occurrence, after W-6) |
 | W-10 | The AI used a $200 input where the approved plan said $100, because $100 made the fixed-coupon test pass in Red by coincidence. v1 does not match test content to the plan. | Accepted by the owner (2026-11-25); disclosed by the AI; known v1 limit |
 | W-11 | The AI moved the intentionally failing fixture tests aside to get a passing baseline. | Fixed: fixture split into the sibling project `d:\code\flutter-adapter`; use a clean project for walkthroughs |
-| W-7 | The AI repeated `get_applicable_standards` and `suggest_additional_tests` with no way for the human to stop it. | Backlog: guide §11 (v0.20) |
+| W-7 | The AI repeated `get_applicable_standards` and `suggest_additional_tests` with no way for the human to stop it. | Fixed 2026-11-26: `suggest_additional_tests` asks the human to stop or keep looking (guide v0.24, §6.6) |
 
 | Checkpoint | Requirement / question IDs | Change, answer, or result | Evidence |
 | --- | --- | --- | --- |

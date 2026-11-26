@@ -395,7 +395,8 @@ Each entry gives the purpose, a brief behavior description, and boundaries. Serv
 ### 6.6 `suggest_additional_tests`
 - **Purpose:** Turn the accepted coverage report into a draft plan for human review.
 - **Behavior:** Compiles behaviors from three sources and labels each: standard gaps (*add*), requirement-derived tests (*add*), and existing tests that need modification (*modify*). Presents which tests are new suggestions beyond what already exists. Draft IDs are provisional; approval renumbers b1, b2, and so on in final approved order, after which IDs remain stable. Each behavior has exactly one top-level `filePath` field and no nested copy: the file of the existing test for a modify behavior, or the named or proposed path for a new test. Later approved amendments assign the next unused ID without renumbering approved behaviors.
-- **Returns:** The draft plan. The session moves to `approval`.
+- **Human gate:** Before compiling, the server asks the human through elicitation, with the planned tests as the prompt, whether to **stop** with the current coverage or **keep looking**. Keep looking needs a comment naming what is missing; the accepted report is cleared and the AI resubmits it ([§9.3](#93-validation-rules-for-submit_coverage_report) is unchanged). Declining or cancelling records nothing, and a client without elicitation is refused. The AI takes no part in the answer.
+- **Returns:** On stop, the draft plan, and the session moves to `approval`. On keep looking, the human's comment, and the session stays in `propose`.
 - **Boundary:** Compiles only what the accepted report contains. Does not invent tests and writes no test files.
 
 ### 6.7 `approve_plan`
@@ -765,7 +766,7 @@ Deferred under the v1 assumption of uninterrupted sessions ([§5.3](#53-sessions
 - Additional Full adapters beyond Dart/Flutter.
 - Coverage-percentage tooling as an additional signal.
 - Mock / test data helper (built; see below).
-- Human-controlled planning loop. Found in the first Milestone 10 walkthrough attempt (2026-11-23): the AI repeated `get_applicable_standards` and `suggest_additional_tests` several times, and the human had no way to stop it. A later version should let the human decide, through elicitation, whether to keep looking for additional tests or to stop with the current coverage, for example "no additional tests needed". The decision is the human's, never the AI's, and it must not weaken the coverage report validation in [§9.3](#93-validation-rules-for-submit_coverage_report).
+- Human-controlled planning loop (built 2026-11-26, see [§6.6](#66-suggest_additional_tests)). Found in the first Milestone 10 walkthrough attempt (2026-11-23): the AI repeated `get_applicable_standards` and `suggest_additional_tests` several times, and the human had no way to stop it. A later version should let the human decide, through elicitation, whether to keep looking for additional tests or to stop with the current coverage, for example "no additional tests needed". The decision is the human's, never the AI's, and it must not weaken the coverage report validation in [§9.3](#93-validation-rules-for-submit_coverage_report).
 
 ### Planned placement: mock / test data helper
 Built 2026-11-26: see [§6.17](#617-suggest_test_data) and `TEST_DATA_HELPER.md`. The helper is an **on-demand, read-only tool** (working name `suggest_test_data`), not a step in the main flow.
@@ -862,6 +863,7 @@ Built 2026-11-26: see [§6.17](#617-suggest_test_data) and `TEST_DATA_HELPER.md`
 | 2026-11-20 | Failure classification gains a `runtime error` class, a Valid Red only when the exception originates in the target source file | Decided | Owner decision; stubs that throw are the common real Red |
 | 2026-11-20 | Modify and repair diffs are returned by `verify_green` and listed in the final summary, with no new gate | Decided | Owner decision |
 | 2026-11-20 | `write_test_file` refuses when the bound file exists but its approval snapshot is "absent" | Decided | Owner decision; prevents silent overwrite |
+| 2026-11-26 | Human-controlled planning loop: `suggest_additional_tests` asks the human by elicitation, every call, whether to stop or keep looking; keep looking requires a comment, clears the accepted report and stays in `propose`; no new tool | Decided | Owner decision; from walkthrough finding W-7 |
 | 2026-11-26 | `suggest_test_data`: new read-only tool in `propose` and `red`; reads the target source to extract signatures (widens "hash only" for this tool alone); reads `pubspec.yaml` and related-test snapshots for mocking conventions; I/O imports reported as advice, never as tags; boundary values complement the abstract catalog; Generic mode refused | Decided | Owner decision (Q1 to Q10 of `TEST_DATA_HELPER.md`); built and walked through on Windows 2026-11-26 |
 | 2026-11-25 | `cancel_session`: new tool, human-confirmed by elicitation, deletes only the session file in any phase (also a damaged one), leaves test and source files in place | Decided | Owner decision; from walkthrough findings W-6 and W-9 |
 | 2026-11-23 | Guard tests: declared with a reason in the coverage report, approved by the human with the plan, must pass in Red (then Green and Refactor as usual), listed in the final summary; Full adapter only, not in `amend_plan`. The guidance prompt tells the AI to add throwing stubs before `start_cycle` and to implement only the active behavior in Green | Decided | Owner decision (A+C) after the Milestone 10 walkthrough: a test that protects a rule correct code already meets could never pass Red, so the session could not reach `done` |
@@ -887,3 +889,4 @@ Built 2026-11-26: see [§6.17](#617-suggest_test_data) and `TEST_DATA_HELPER.md`
 - **v0.21:** Guard tests (decision 2026-11-23): §4 glossary, §6.5, §6.12, §9.3 rule 5, §10.2.
 - **v0.22:** `cancel_session` (decision 2026-11-25): §6.16, §9 table, §11.
 - **v0.23:** `suggest_test_data` approved and built (decision 2026-11-26): §6.17, §9.2, §9.4, §9.5, §11.
+- **v0.24:** Human-controlled planning loop built (decision 2026-11-26): §6.6, §11.

@@ -63,7 +63,7 @@ Milestone 11 (extras) and everything in §11 is **backlog**: do not build it.
 - run free-form shell commands. It may only run the project's **base test command** with **server-built** narrowing arguments. The AI never supplies a raw command;
 - read or write outside the configured project root. Test writes go only inside the test directory. The server deletes **only its own session file** inside `test_sessions/`, never tests or source. At approval it reads every bound test file to snapshot it; it reads the target source file only to hash it, except that read-only `suggest_test_data` (see `TEST_DATA_HELPER.md`) also reads it to extract signatures;
 - let the AI (or a client) edit the standards catalog. The catalog is server-hosted, read-only to the AI, and changes only by shipping a new server version. The tag-filtered response may include every entry when all match, but never declares a total count or full-catalog status;
-- approve a plan on the human's behalf. `approve_plan` and `amend_plan` need a real human decision, collected by the server itself through MCP elicitation. There is no AI-sent confirmation flag, and a client without elicitation is refused (fail closed). There is no approve-with-edits: rejection carries a comment and the AI resubmits;
+- approve a plan or decide that coverage is enough on the human's behalf. `suggest_additional_tests`, `approve_plan` and `amend_plan` need a real human decision, collected by the server itself through MCP elicitation. There is no AI-sent confirmation flag, and a client without elicitation is refused (fail closed). There is no approve-with-edits: rejection carries a comment and the AI resubmits;
 - guess configuration silently, or accept "tests pass / fail" without an actual test run;
 - support multiple targets per session, recover or list or expire interrupted sessions, persist project-level settings between sessions, fetch issues or documents from external systems, or perform version control actions or edit ignore files.
 
@@ -89,7 +89,7 @@ Transitions between planning phases are automatic. A tool called in the wrong ph
 | `run_tests` | `discover` (baseline only), `red`, `green`, `refactor` | Run the base command, optionally narrowed to the active behavior's test or the whole suite; return structured results (informational: the verify tools never rely on an earlier run) |
 | `get_applicable_standards` | `propose` | AI reports tags; server returns the tag-filtered checklist |
 | `submit_coverage_report` | `propose` | Verify the AI's covered / missing / not-applicable decisions |
-| `suggest_additional_tests` | `propose` | Compile the accepted report into a draft plan (provisional IDs, one top-level `filePath` per behavior) |
+| `suggest_additional_tests` | `propose` | The human decides by elicitation to stop with the current coverage or keep looking (a comment is required to keep looking: the report is cleared and the AI resubmits); on stop, compile the accepted report into a draft plan (provisional IDs, one top-level `filePath` per behavior) |
 | `approve_plan` | `approval` | Record the human's decision; snapshot every approved bound file |
 | `amend_plan` | `ready`, `red`, `green`, `refactor` | Submit appended behaviors; the human confirms the proposal by elicitation, then decides separately in `approval` |
 | `start_cycle` | `ready` | Start the next pending behavior in approved order, or one named by its stable ID; hash the target source file; for repair, confirm its failure with a fixed whole-suite run before entering `green` |

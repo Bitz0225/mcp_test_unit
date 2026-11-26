@@ -5,7 +5,7 @@ import type { CoverageReport, PlanBehavior } from './sessionSchema.js';
 import { completeSession } from './sessionCleanup.js';
 import { widgetWarnings } from './testRunner/widgets.js';
 import { readTestSnapshot } from './testProtection.js';
-import { askApproval, type HandlerContext, type HumanDecision } from './humanDecision.js';
+import { askApproval, askCoverageDecision, type HandlerContext, type HumanDecision } from './humanDecision.js';
 
 export type { PlanBehavior };
 
@@ -69,7 +69,7 @@ export function validateEditedPlan(report: CoverageReport | null, plan: PlanBeha
   return corrections;
 }
 
-export async function suggestAdditionalTests(projectRoot: string, raw: unknown) {
+export async function suggestAdditionalTests(projectRoot: string, raw: unknown, ctx?: HandlerContext) {
   const { identifier } = identifierSchema.parse(raw);
   const session = await loadSession(projectRoot, identifier);
   if (session.state.phase !== 'propose') throw phaseError(session, 'suggest_additional_tests', 'propose');
@@ -96,6 +96,17 @@ export async function suggestAdditionalTests(projectRoot: string, raw: unknown) 
       test: { name: item.test.name }, filePath: item.test.filePath, reason: item.reason,
     })),
   ].map((behavior, index) => ({ ...behavior, id: `b${index + 1}` }));
+  const coverage = askCoverageDecision(ctx, `Coverage so far for ${identifier} (${behaviors.length} planned test${behaviors.length === 1 ? '' : 's'}). Stop here, or should the AI keep looking for more tests?\n\n${behaviors.map((item) => `- ${item.kind} ${item.filePath} :: ${item.test.name}`).join('\n') || '(no tests planned)'}`);
+  if (coverage.decision === 'keep-looking') {
+    session.state.coverageReport = null; // the AI must resubmit a report that adds what the human named
+    await saveSession(projectRoot, identifier, session);
+    return {
+      currentPhase: session.summary.phase, nextStep: session.summary.nextStep, planCompiled: false,
+      humanDecision: 'keep-looking', humanComment: coverage.comment,
+      guidance: 'The human wants more coverage. Add tests for what the comment names, resubmit the coverage report with submit_coverage_report, then call suggest_additional_tests again.',
+      ...reducedNote(session, NAMES_NOTE),
+    };
+  }
   session.state.draftPlan = behaviors;
   session.state.planLocked = false;
   session.state.phase = 'approval';

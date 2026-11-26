@@ -19,6 +19,8 @@ export function questions(result: unknown): ElicitParams[] {
 }
 export const approves = (comment?: string) => human({ decision: 'approve', ...(comment ? { comment } : {}) });
 export const rejects = (comment?: string) => human({ decision: 'reject', ...(comment ? { comment } : {}) });
+export const stops = () => human({ decision: 'stop' });
+export const keepsLooking = (comment?: string) => human({ decision: 'keep-looking', ...(comment ? { comment } : {}) });
 export const confirms = () => human({ confirm: 'confirm' });
 export const declines = () => human(undefined, 'decline');
 export const dismissed = () => human(undefined, 'cancel');
