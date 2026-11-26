@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { reducedNote, type SessionRecord } from '../sessionStore.js';
 import { runDartTests, runGenericTests } from '../testRunner/run.js';
@@ -10,7 +9,8 @@ import type { Behavior, Snapshots } from '../sessionSchema.js';
 import { supportedFramework, type DartProject } from '../testRunner/adapter.js';
 import { widgetWarnings } from '../testRunner/widgets.js';
 import { confirmedCommand } from '../discovery.js';
-import { fileKey, within, snapshotKey } from '../paths.js';
+import { fileKey, snapshotKey } from '../paths.js';
+import { readTargetSource } from '../targetSource.js';
 
 // Helpers shared by the cycle tools (start_cycle, write_test_file, run_tests, verify_red/green/refactor).
 
@@ -35,10 +35,7 @@ export function active(session: SessionRecord): Behavior {
 }
 
 export async function sourceHash(root: string, path: string): Promise<string> {
-  const project = await realpath(root);
-  const target = await realpath(resolve(project, path));
-  if (!within(project.toLowerCase(), target.toLowerCase())) throw new Error('Target source file resolves outside the project root.');
-  return createHash('sha256').update(await readFile(target)).digest('hex');
+  return createHash('sha256').update(await readTargetSource(root, path)).digest('hex');
 }
 
 export function tracked(session: SessionRecord): string[] {

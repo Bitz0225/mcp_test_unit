@@ -41,3 +41,9 @@ test('guidance covers stubs before start_cycle, no building ahead in Green, and 
   assert.match(WORKFLOW_GUIDANCE, /guard \(guard: \{ reason \}\)/);
   assert.match(WORKFLOW_GUIDANCE, /A guard test is the exception: it must pass/);
 });
+
+test('guidance places suggest_test_data in propose and before writing a test in red', () => {
+  assert.match(WORKFLOW_GUIDANCE, /suggest_test_data \(propose, or in red before you write a test\)/);
+  assert.ok(WORKFLOW_GUIDANCE.indexOf('suggest_test_data') > WORKFLOW_GUIDANCE.indexOf('get_applicable_standards'));
+  assert.ok(WORKFLOW_GUIDANCE.indexOf('suggest_test_data') < WORKFLOW_GUIDANCE.indexOf('submit_coverage_report'));
+});

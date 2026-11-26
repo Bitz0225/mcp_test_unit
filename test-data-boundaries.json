@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "description": "Fixed boundary values per Dart type for suggest_test_data. Server-internal data. 'value' is a Dart expression or shape; 'T', 'K', 'V', x, y, z, k and v are placeholders for the AI to fill in. Per-type values only; abstract advice stays in standards-catalog.json.",
+  "types": {
+    "int": [
+      { "label": "zero", "value": "0" },
+      { "label": "one", "value": "1" },
+      { "label": "minus-one", "value": "-1" },
+      { "label": "int32-max", "value": "2147483647" },
+      { "label": "int32-min", "value": "-2147483648" },
+      { "label": "2^53", "value": "9007199254740992" }
+    ],
+    "double": [
+      { "label": "zero", "value": "0.0" },
+      { "label": "negative-zero", "value": "-0.0" },
+      { "label": "tenth", "value": "0.1" },
+      { "label": "tiny", "value": "1e-9" },
+      { "label": "huge", "value": "1e15" },
+      { "label": "nan", "value": "double.nan" },
+      { "label": "infinity", "value": "double.infinity" },
+      { "label": "negative-infinity", "value": "double.negativeInfinity" }
+    ],
+    "num": { "sameAs": ["int", "double"] },
+    "String": [
+      { "label": "empty", "value": "''" },
+      { "label": "single-space", "value": "' '" },
+      { "label": "whitespace-only", "value": "' \t\n '" },
+      { "label": "one-character", "value": "'a'" },
+      { "label": "long-1000", "value": "'a' * 1000" },
+      { "label": "accented", "value": "'é'" },
+      { "label": "emoji", "value": "'😀'" },
+      { "label": "embedded-newline", "value": "'line1\nline2'" }
+    ],
+    "bool": [
+      { "label": "true", "value": "true" },
+      { "label": "false", "value": "false" }
+    ],
+    "List<T>": [
+      { "label": "empty", "value": "[]" },
+      { "label": "one-element", "value": "[x]" },
+      { "label": "many-elements", "value": "[x, y, z]" },
+      { "label": "duplicates", "value": "[x, x]" }
+    ],
+    "Set<T>": [
+      { "label": "empty", "value": "{}" },
+      { "label": "one-element", "value": "{x}" },
+      { "label": "many-elements", "value": "{x, y, z}" }
+    ],
+    "Map<K,V>": [
+      { "label": "empty", "value": "{}" },
+      { "label": "one-entry", "value": "{k: v}" },
+      { "label": "many-entries", "value": "{k1: v1, k2: v2, k3: v3}" }
+    ],
+    "DateTime": [
+      { "label": "epoch", "value": "DateTime.utc(1970)" },
+      { "label": "leap-day", "value": "DateTime.utc(2024, 2, 29)" },
+      { "label": "month-end", "value": "DateTime.utc(2024, 1, 31)" },
+      { "label": "dst-change", "value": "DateTime(2024, 3, 10, 2, 30)" }
+    ],
+    "Duration": [
+      { "label": "zero", "value": "Duration.zero" },
+      { "label": "one-microsecond", "value": "Duration(microseconds: 1)" },
+      { "label": "negative", "value": "Duration(seconds: -1)" },
+      { "label": "very-large", "value": "Duration(days: 365000)" }
+    ]
+  },
+  "nullable": { "label": "null", "value": "null" },
+  "ioImports": [
+    "dart:html",
+    "dart:io",
+    "package:dio",
+    "package:http",
+    "package:path_provider",
+    "package:shared_preferences",
+    "package:sqflite"
+  ]
+}

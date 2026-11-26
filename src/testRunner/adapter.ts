@@ -41,6 +41,18 @@ export async function detectDartProject(projectRoot: string): Promise<DartProjec
   };
 }
 
+/** Package names under `dev_dependencies` in pubspec.yaml, sorted; `null` when the manifest is missing or unreadable. */
+export async function readDevDependencies(projectRoot: string): Promise<string[] | null> {
+  let manifest: string;
+  try {
+    manifest = await readFile(resolve(projectRoot, 'pubspec.yaml'), 'utf8');
+  } catch {
+    return null;
+  }
+  const names = [...yamlSection(manifest, 'dev_dependencies').matchAll(/^ {2}([A-Za-z_][\w]*):/gm)].map((match) => match[1]!);
+  return [...new Set(names)].sort();
+}
+
 export async function buildDartCommand(project: DartProject, scope: TestScope = {}): Promise<TestCommand> {
   const args = project.framework === 'flutter' ? ['test', '--machine'] : ['test', '--reporter', 'json'];
 
