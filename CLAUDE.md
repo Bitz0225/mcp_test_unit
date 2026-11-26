@@ -61,7 +61,7 @@ Milestone 11 (extras) and everything in §11 is **backlog**: do not build it.
 **The server must never:**
 - write implementation or source code, generate test content itself, or call any AI model on its own;
 - run free-form shell commands. It may only run the project's **base test command** with **server-built** narrowing arguments. The AI never supplies a raw command;
-- read or write outside the configured project root. Test writes go only inside the test directory. The server deletes **only its own session file** inside `test_sessions/`, never tests or source. At approval it reads every bound test file to snapshot it; it reads the target source file only to hash it, except that read-only `suggest_test_data` (planned, see `TEST_DATA_HELPER.md`) also reads it to extract signatures;
+- read or write outside the configured project root. Test writes go only inside the test directory. The server deletes **only its own session file** inside `test_sessions/`, never tests or source. At approval it reads every bound test file to snapshot it; it reads the target source file only to hash it, except that read-only `suggest_test_data` (see `TEST_DATA_HELPER.md`) also reads it to extract signatures;
 - let the AI (or a client) edit the standards catalog. The catalog is server-hosted, read-only to the AI, and changes only by shipping a new server version. The tag-filtered response may include every entry when all match, but never declares a total count or full-catalog status;
 - approve a plan on the human's behalf. `approve_plan` and `amend_plan` need a real human decision, collected by the server itself through MCP elicitation. There is no AI-sent confirmation flag, and a client without elicitation is refused (fail closed). There is no approve-with-edits: rejection carries a comment and the AI resubmits;
 - guess configuration silently, or accept "tests pass / fail" without an actual test run;
@@ -98,6 +98,7 @@ Transitions between planning phases are automatic. A tool called in the wrong ph
 | `verify_green` | `green` | Run the target test and the whole suite; check Green and the impact check; advance to `refactor` or pause |
 | `verify_refactor` | `refactor` | Run the whole suite; check no new in-scope failures; finish the cycle |
 | `get_status` | any | Read-only state of a session, by identifier |
+| `suggest_test_data` | `propose`, `red` | Read-only boundary values per parameter, I/O import advice, and mocking conventions; reads the target source for signatures; Dart/Flutter only |
 | `cancel_session` | any | Delete only the session's own file after the human confirms by elicitation; test and source files stay |
 
 ### 5.2 Sessions (§5.3)

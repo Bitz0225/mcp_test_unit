@@ -2,7 +2,7 @@
 
 Implementation guide for the backlog item "mock / test data helper" (`guide.md` §11, "Planned placement"). Read `CLAUDE.md` first. `guide.md` wins on any conflict: stop and ask the owner.
 
-**Status:** backlog. Build nothing until the owner approves this document and the decision-log row in section 2.
+**Status:** built 2026-11-26 (steps 1 to 7 done; owner's Windows walkthrough passed). Kept as the design record.
 
 ---
 
@@ -92,9 +92,7 @@ Do them in order. A step is done only when its criterion is demonstrated.
 
 ## 6. Docs
 
-Applied 2026-11-26 (owner-approved): `guide.md` §6.17 (marked planned), §9.2, §9.4, §9.5, §11, decision log, revision history v0.23; the reading exception in `CLAUDE.md` and `AGENTS.md` §4.
-
-When the tool is built: add its row to the `CLAUDE.md` and `AGENTS.md` §5.1 tool table (both files), drop the "planned" labels in `guide.md` §6.17, §9.5, §9.4 and §11, and update the tool count in `IMPLEMENTATION.md`.
+All applied 2026-11-26 (owner-approved): `guide.md` §6.17, §9.2, §9.4, §9.5, §11, decision log, revision history v0.23; the reading exception in `CLAUDE.md` and `AGENTS.md` §4; the §5.1 tool row in both files; the tool count (17) in `IMPLEMENTATION.md`.
 
 ## 7. Report when done
 

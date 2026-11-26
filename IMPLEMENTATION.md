@@ -20,7 +20,7 @@ The table above was updated 2026-11-23. Sections 2–3 still describe the codeba
 ## 2. Current layout
 
 ```
-src/index.ts              registers 16 tools; projectRoot = process.cwd()
+src/index.ts              registers 17 tools; projectRoot = process.cwd()
 src/tools/*.ts            one file per tool (MCP wrapper)
 src/sessionStore.ts       session file: create / load / save (atomic) / delete, summary, naming
 src/discovery.ts          find_related_tests, configure_session, baseline run
