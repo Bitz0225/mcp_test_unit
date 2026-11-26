@@ -469,6 +469,13 @@ Each entry gives the purpose, a brief behavior description, and boundaries. Serv
 - **Behavior:** Asks the human to confirm through elicitation (a client without elicitation is refused). On confirmation it deletes only the session's own file in `test_sessions/`. A session file that fails to load can still be cancelled. Test and source files are never touched; the response lists the bound test files so the human can clean up.
 - **Boundary:** Available in every phase. A declined confirmation deletes nothing. The AI cannot cancel on its own.
 
+### 6.17 `suggest_test_data` (planned, not built)
+- **Purpose:** Give the AI deterministic boundary values for the target's parameters, I/O import advice, and the project's mocking style.
+- **Takes:** A session identifier; optionally one symbol (a function name or `Class.method`).
+- **Behavior:** Reads the target source to extract signatures, `pubspec.yaml` dev dependencies, and the related-test snapshots. Maps each parameter type to fixed boundary values. Lists I/O imports as advice and never suggests or changes tags. Anything it cannot read goes into `unreadSymbols` so the AI supplies those types by hand.
+- **Returns:** Current phase, next step, per-parameter boundary values, I/O import candidates, mocking conventions, unread symbols. Identical input gives identical output.
+- **Boundary:** Read-only, `propose` and `red` only, Dart/Flutter (Full) sessions only. Never writes files, changes the plan, returns source text or default-value text, or produces mocks or test code. Implementation guide: `TEST_DATA_HELPER.md`.
+
 ---
 
 ## 7. Standards Catalog (server-hosted, read-only)
@@ -639,7 +646,7 @@ Only after the core is stable. See the backlog in [§11](#11-backlog-out-of-scop
 - Persisting project-level settings between sessions.
 - Widget tests, integration tests, and end-to-end tests. This server is for unit testing only; those belong to a different server.
 - Fetching issues, tickets, or documents from external systems (v1 takes pasted requirements).
-- Generating mock data (see [§11](#planned-placement-mock--test-data-helper) for planned placement).
+- Generating mock data or mocks. The planned `suggest_test_data` ([§6.17](#617-suggest_test_data)) returns boundary-value ideas only, never mocks or test code.
 - Version control actions (commit, push, branch) or editing ignore files.
 - Running anything other than the base test command with server-built arguments.
 - Full-strength support for frameworks other than Dart/Flutter in v1 (the Generic fallback applies).
@@ -655,7 +662,7 @@ Only after the core is stable. See the backlog in [§11](#11-backlog-out-of-scop
 7. **Retagging:** changing tags before plan compilation clears any accepted coverage report and requires resubmission.
 
 ### 9.4 Safety restrictions
-- **File access:** read/write only within the configured project root, which is the MCP server's working directory; test writes only within the test directory; the server's own deletions only of its session file inside `test_sessions/`. Approval reads every bound test file to snapshot it. The server reads the target source file only to fingerprint it and never writes source files.
+- **File access:** read/write only within the configured project root, which is the MCP server's working directory; test writes only within the test directory; the server's own deletions only of its session file inside `test_sessions/`. Approval reads every bound test file to snapshot it. The server reads the target source file to fingerprint it, and the planned `suggest_test_data` also reads it to extract parameter signatures (`.dart` only, size-capped at 1 MiB, never echoing source text). The server never writes source files.
 - **Commands:** only the base test command with server-built narrowing; no free-form shell.
 - **Timeouts:** every test run has a five-minute timeout.
 - **Trust model:** the server guards against honest mistakes by the AI. Elicited human decisions (§6.7) and schema validation of the session file (§5.3) catch mistakes, but an AI or user who deliberately edits the session file or the project can still defeat them. The session file is not signed.
@@ -681,6 +688,7 @@ Only after the core is stable. See the backlog in [§11](#11-backlog-out-of-scop
 | `verify_green` | session, tracked test files | session file | test command (target test + whole suite) | no |
 | `verify_refactor` | session, tracked test files | session file (reference, protected snapshot) | test command (whole suite) | no |
 | `get_status` | session file | no | no | no |
+| `suggest_test_data` (planned) | session, target source file (signatures only), related-test snapshots, `pubspec.yaml` | no | no | no |
 | `cancel_session` | session file (if readable) | deletes the session file only | no | **yes** (elicited) |
 
 ---
@@ -760,10 +768,10 @@ Deferred under the v1 assumption of uninterrupted sessions ([§5.3](#53-sessions
 - Human-controlled planning loop. Found in the first Milestone 10 walkthrough attempt (2026-11-23): the AI repeated `get_applicable_standards` and `suggest_additional_tests` several times, and the human had no way to stop it. A later version should let the human decide, through elicitation, whether to keep looking for additional tests or to stop with the current coverage, for example "no additional tests needed". The decision is the human's, never the AI's, and it must not weaken the coverage report validation in [§9.3](#93-validation-rules-for-submit_coverage_report).
 
 ### Planned placement: mock / test data helper
-The helper is an **on-demand, read-only tool** (working name `suggest_test_data`), not a step in the main flow.
+Approved 2026-11-26, not built yet: see [§6.17](#617-suggest_test_data) and `TEST_DATA_HELPER.md`. The helper is an **on-demand, read-only tool** (working name `suggest_test_data`), not a step in the main flow.
 - **Where it fits:** callable in `propose` (to make proposed inputs and expected outcomes concrete) and in `red` (before the AI writes a test).
 - **What it may do:** return deterministic data ideas derived from what the target accepts, such as boundary values for numbers, empty/whitespace/long/unicode strings, empty/single/many collections.
-- **Dependency mocking:** it does not generate mocks. It reports which dependencies the target touches (from the `I/O` tag) and which mocking conventions the existing tests already use, so the AI follows the project's style.
+- **Dependency mocking:** it does not generate mocks. It reports which I/O imports the target uses (advice only, never tags) and which mocking conventions the existing tests already use, so the AI follows the project's style.
 - **Boundary:** never writes files, never changes the plan, never produces test code. Anything it returns is a suggestion that the AI must place into its coverage report or tests.
 
 ---
@@ -854,6 +862,7 @@ The helper is an **on-demand, read-only tool** (working name `suggest_test_data`
 | 2026-11-20 | Failure classification gains a `runtime error` class, a Valid Red only when the exception originates in the target source file | Decided | Owner decision; stubs that throw are the common real Red |
 | 2026-11-20 | Modify and repair diffs are returned by `verify_green` and listed in the final summary, with no new gate | Decided | Owner decision |
 | 2026-11-20 | `write_test_file` refuses when the bound file exists but its approval snapshot is "absent" | Decided | Owner decision; prevents silent overwrite |
+| 2026-11-26 | `suggest_test_data`: new read-only tool in `propose` and `red`; reads the target source to extract signatures (widens "hash only" for this tool alone); reads `pubspec.yaml` and related-test snapshots for mocking conventions; I/O imports reported as advice, never as tags; boundary values complement the abstract catalog; Generic mode refused | Decided | Owner decision (Q1 to Q10 of `TEST_DATA_HELPER.md`); build pending |
 | 2026-11-25 | `cancel_session`: new tool, human-confirmed by elicitation, deletes only the session file in any phase (also a damaged one), leaves test and source files in place | Decided | Owner decision; from walkthrough findings W-6 and W-9 |
 | 2026-11-23 | Guard tests: declared with a reason in the coverage report, approved by the human with the plan, must pass in Red (then Green and Refactor as usual), listed in the final summary; Full adapter only, not in `amend_plan`. The guidance prompt tells the AI to add throwing stubs before `start_cycle` and to implement only the active behavior in Green | Decided | Owner decision (A+C) after the Milestone 10 walkthrough: a test that protects a rule correct code already meets could never pass Red, so the session could not reach `done` |
 
@@ -877,3 +886,4 @@ The helper is an **on-demand, read-only tool** (working name `suggest_test_data`
 - **v0.20:** Backlog: human-controlled planning loop (§11), from the first Milestone 10 walkthrough attempt. Implementation note: human decisions are still collected by elicitation, now through the multi-round-trip `input_required` flow of protocol revision 2026-07-28.
 - **v0.21:** Guard tests (decision 2026-11-23): §4 glossary, §6.5, §6.12, §9.3 rule 5, §10.2.
 - **v0.22:** `cancel_session` (decision 2026-11-25): §6.16, §9 table, §11.
+- **v0.23:** `suggest_test_data` approved, not built (decision 2026-11-26): §6.17, §9.2, §9.4, §9.5, §11.

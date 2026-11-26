@@ -212,8 +212,7 @@ The project uses Node's built-in test runner via `npm test`. Dart/Flutter integr
 - Current work:
   - Milestones 0–10 are signed off; Milestone 10 on owner waiver (V-006).
   - `ping` and `npm run call` are removed; the server lists 16 tools since `cancel_session` (2026-11-25).
-- Remaining verification:
-  - A rerun of the Flutter demo scripts on Windows from `mcp-unit-test` against the sibling `d:\code\flutter-adapter`. The 2026-11-25 Windows walkthrough covers the live workflow but not these scripts.
+- Remaining verification: none. The four Flutter scripts passed on Windows against `d:\codelutter-adapter` on 2026-11-26.
 - Next action: the owner picks from the walkthrough findings below and from guide §11. Nothing in §11 is built until the owner names it.
 
 ### Milestone 10 walkthrough findings (2026-11-23)
