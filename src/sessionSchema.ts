@@ -2,7 +2,7 @@ import * as z from 'zod/v4';
 import type { TestCaseResult, TestRunResult } from './testRunner/types.js';
 
 // One strict schema for the persisted session `state`. Types below are inferred from it, so code needs no casts.
-// A file that does not match is refused (CLAUDE.md §5.2: start a new session).
+// A file that does not match is refused (AGENTS.md §5.2: start a new session).
 
 export const phaseSchema = z.enum(['discover', 'propose', 'approval', 'ready', 'red', 'green', 'refactor', 'done']);
 const snapshotSchema = z.string().nullable();

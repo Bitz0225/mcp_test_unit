@@ -1,6 +1,6 @@
 # IMPLEMENTATION.md: refactor guidance
 
-The short, practical companion to `guide.md`. `guide.md` says **what** the server must do. This file says **how the code is organised, what is wrong with it today, and the order in which to fix it** without changing behaviour. Hard rules live in `CLAUDE.md`. If anything here conflicts with `CLAUDE.md` or `guide.md`, they win, and the conflict goes to the owner.
+The short, practical companion to `guide.md`. `guide.md` says **what** the server must do. This file says **how the code is organised, what is wrong with it today, and the order in which to fix it** without changing behaviour. Hard rules live in `AGENTS.md`. If anything here conflicts with `AGENTS.md` or `guide.md`, they win, and the conflict goes to the owner.
 
 Baseline, 2026-11-21 (macOS, Node 26.13.1): `npm run typecheck` passes, and `npm test` reports **68 passed, 0 failed**. Every refactor step must end with the same result.
 
@@ -15,29 +15,40 @@ Baseline, 2026-11-21 (macOS, Node 26.13.1): `npm run typecheck` passes, and `npm
 | 9 cleanup on `done` | Signed off 2026-11-21 |
 | 10 guidance prompt | Signed off 2026-11-23 on owner waiver (walkthrough reached 19 of 22 behaviors; findings in the checklist) |
 
-The table above was updated 2026-11-23. Sections 2–3 still describe the codebase before the refactor.
+The table above was updated 2026-11-23. Section 2 reflects the current code; sections 3–7 retain the earlier refactor's findings, decisions, and evidence.
 
 ## 2. Current layout
 
 ```
 src/index.ts              registers 17 tools; projectRoot = process.cwd()
 src/tools/*.ts            one file per tool (MCP wrapper)
+src/tools/respond.ts      shared MCP replies, errors, and input_required handling
 src/sessionStore.ts       session file: create / load / save (atomic) / delete, summary, naming
+src/sessionSchema.ts      strict session state and snapshot schemas, domain types
 src/discovery.ts          find_related_tests, configure_session, baseline run
 src/standardsCatalog.ts   loads standards-catalog.json, tag filter
 src/coverageReport.ts     §9.3 validation
-src/plan.ts               draft plan compile + validateEditedPlan
+src/plan.ts               draft plan compilation, validation, initial approval
 src/amendPlan.ts          amendment validation + proposal (elicited confirmation)
-src/cycle.ts              start_cycle, write_test_file, run_tests (cycle), verify_red/green/refactor
+src/cycle/*.ts            one logic module per cycle tool; shared.ts owns common checks
 src/testProtection.ts     snapshots, addition-only, reference comparison, safe test paths
 src/humanDecision.ts      MCP elicitation (approve/reject, confirm)
 src/sessionCleanup.ts     final summary + delete own session file
+src/cancelSession.ts      human-confirmed cancellation of one session file
 src/testRunner/*          process spawn (cross-spawn), Dart JSON parse, adapter, widget marking
-test/*.js                 node:test suites, run through tsx (not type-checked)
-fixtures/, scripts/       Flutter fixture + demo/verification scripts (split across both)
+src/paths.ts              path normalization, containment, test and snapshot identity
+src/targetSource.ts       contained target-source reads for hashing and signatures
+src/dartSignatures.ts     Dart signature extraction
+src/testData.ts           boundary ideas from test-data-boundaries.json
+src/mockingConventions.ts mocking conventions from manifest and saved test snapshots
+test/*.test.ts            node:test suites, run through tsx and type-checked
+scripts/                  Flutter demos and verification scripts
+../flutter-adapter/       external sibling fixture used by the scripts
 ```
 
-## 3. What is wrong (and where)
+## 3. Historical findings (before the 2026-11-21 refactor)
+
+These findings motivated the completed work in section 5; they are not an outstanding task list.
 
 1. **Session state is untyped.** In `stateSchema` (`src/sessionStore.ts:16`), `state` is `.passthrough()` and `behaviors` is `record<unknown>`. Every other module reads its fields with casts, 56 `session.state.X as …` casts across 9 files, worst in `cycle.ts`, `tools/approvePlan.ts` and `amendPlan.ts`. Fields with no schema: `plan`, `behaviors[]` shape, `tags`, `coverageReport`, `relatedTests`, `baseline`, `reference`, `postRedSnapshots`, `latestImpacts`, `amendment`, `suspendedCycles`, `repairEvidence`, `changedTestDiffs`, `writtenThisCycle`, `sourceHash`.
 2. **The plan is stored twice.** `state.plan` and `state.behaviors` are the same list; `behaviors` only adds `status`. `tools/approvePlan.ts` keeps them in sync by hand, and `amendPlan.ts` reads `plan` while `cycle.ts` reads `behaviors`.
@@ -83,7 +94,7 @@ server.registerTool('verify_red', { description, inputSchema }, async (input) =>
 
 Style rules: target 120-character lines; no nested ternaries; one statement per line in protection and verification code. No formatter is added, because a new dependency needs owner approval.
 
-**Session-file compatibility:** a strict schema and dropping `plan` make older session files invalid. That is allowed (`CLAUDE.md` §5.2: an invalid file means start a new session). Say so in the report.
+**Session-file compatibility:** a strict schema and dropping `plan` make older session files invalid. That is allowed (`AGENTS.md` §5.2: an invalid file means start a new session). Say so in the report.
 
 ## 5. Refactor order
 
@@ -100,7 +111,7 @@ Each step is one reviewable change. After each step: `npm run typecheck`, then `
      - `supportedFramework()` in `testRunner/adapter.ts` replaces the last framework casts.
      - Both approval paths use `withId`.
      - The top-level session-file schema is strict.
-     - The damaged-file error now says "Start a new session and delete this one" (CLAUDE.md §5.2).
+     - The damaged-file error now says "Start a new session and delete this one" (AGENTS.md §5.2).
      - Accepted cosmetic change: `amend_plan` behaviors are listed in the JSON with their keys in schema order.
 3. ✅ **Drop `state.plan`.** Done 2026-11-21: 69/69 tests pass and typecheck is clean.
    - `behaviors` is the only approved list.
@@ -137,12 +148,12 @@ Do not touch during the refactor:
 - `standards-catalog.json`;
 - runner command construction;
 - elicitation flow;
-- anything in `CLAUDE.md` §4.
+- anything in `AGENTS.md` §4.
 
 ## 6. After the refactor
 
 1. ✅ Owner sign-off for Milestones 8 and 9 (2026-11-21); checklist rows from §3.6 updated.
-   - ✅ Deferred spec fix done 2026-11-22: `replyError` defaults to `EXIT_CODE_NOTE`, so every tool error in a Generic session carries the reduced-guarantees note (CLAUDE.md §5.3). Plan and approval errors use `NAMES_NOTE`, and the `approve_plan` correction bodies now carry the note too. `test/genericNotes.test.ts` covers all five tools.
+   - ✅ Deferred spec fix done 2026-11-22: `replyError` defaults to `EXIT_CODE_NOTE`, so every tool error in a Generic session carries the reduced-guarantees note (AGENTS.md §5.3). Plan and approval errors use `NAMES_NOTE`, and the `approve_plan` correction bodies now carry the note too. `test/genericNotes.test.ts` covers all five tools.
 2. **Milestone 10:** one MCP prompt (`server.registerPrompt`) built from guide §5.1, §5.2 and §10. It gives the workflow order, the next steps and the boundaries, and contains no catalog content. Verify it with a fresh-session walkthrough.
    - ✅ Built in `src/guidancePrompt.ts` (`unit_test_workflow`) and merged in PR #1.
    - ✅ Walkthrough run 2026-11-23; signed off on owner waiver (checklist V-006, findings W-1 to W-7).
@@ -156,13 +167,10 @@ Do not touch during the refactor:
 - ✅ Test that the `approve_plan` correction bodies carry the Generic note, on both the initial-plan and the amendment path (`test/genericNotes.test.ts`).
 - Skipped by owner decision: wrapping the 211 lines over 120 characters.
 
-## Appendix: skills used in this conversation
+## 8. Architecture cleanup (2026-11-27)
 
-| Skill | Invoked by | Times |
-|---|---|---|
-| `ponytail` | Owner (slash command: `full`, `lite`, `off`, `lite`, `ultra`, `lite`, `lite`, `lite`) | 8 |
-| `ponytail` | Agent (`full`, at owner's request for the refactor) | 1 |
-| `mattpocock-skills:code-review` | Agent (step 1 audit and final audit; 2 reviewer sub-agents each) | 2 |
-| `mattpocock-skills:pr` | Agent (PR body for `refactor/typed-session-state`) | 1 |
-
-Total: **3 distinct skills, 12 invocations.** The owner also asked for `mattpocock-skills:ask-matt`, but it isn't installed, so it wasn't used. Earlier sessions mention Ponytail too, but their transcripts aren't visible here, so they aren't counted.
+- Removed the duplicate agent instruction file at the owner's request; `AGENTS.md` is the instruction source.
+- Green and Refactor share whole-suite target, completion, and Generic exit-code checks in `src/cycle/shared.ts`. Each tool retains its own execution and phase transitions.
+- Extended the existing cycle tests to check blocking behavior in both phases: Generic suite failure, and Full-mode failure, missing target, or incomplete runner output despite a passing narrowed test.
+- Kept the separate adapter, session store, catalog, test-protection, target-source, and completion modules: their checks are used by multiple callers. Approval snapshot policies remain distinct for initial plans and amendments.
+- Verification on Windows: `npm test` passed 117/117 with no skips; `npm run typecheck` and `git diff --check` passed. Full-adapter cycle checks used the existing fake Dart runner; the external Flutter walkthrough scripts were not rerun.

@@ -1,6 +1,6 @@
 # TEST_DATA_HELPER.md
 
-Implementation guide for the backlog item "mock / test data helper" (`guide.md` §11, "Planned placement"). Read `CLAUDE.md` first. `guide.md` wins on any conflict: stop and ask the owner.
+Implementation guide for the backlog item "mock / test data helper" (`guide.md` §11, "Planned placement"). Read `AGENTS.md` first. `guide.md` wins on any conflict: stop and ask the owner.
 
 **Status:** built 2026-11-26 (steps 1 to 7 done; owner's Windows walkthrough passed). Kept as the design record.
 
@@ -19,7 +19,7 @@ Decided by the owner (2026-11-26):
 - Mocking conventions come from the related-test snapshots already in the session.
 - This guide lives in its own file until the owner merges it into the blueprint.
 
-**Boundary change to log before any code.** `CLAUDE.md` §4 and `guide.md` §9.5 say the target is read only to hash it. This tool widens that to "read to extract signatures", for this one tool. `sourceHash` and the Red source guard stay untouched, and no other tool reads source. Apply the change everywhere the "hash only" wording lives: `CLAUDE.md` §4, `AGENTS.md`, `guide.md` §9.4 and §9.5. Do it only with the owner's explicit approval (`CLAUDE.md` §10).
+**Boundary change to log before any code.** `AGENTS.md` §4 and `guide.md` §9.5 say the target is read only to hash it. This tool widens that to "read to extract signatures", for this one tool. `sourceHash` and the Red source guard stay untouched, and no other tool reads source. Apply the change everywhere the "hash only" wording lives: `AGENTS.md` §4, `guide.md` §9.4 and §9.5. Do it only with the owner's explicit approval (`AGENTS.md` §10).
 
 **Answered by the owner (2026-11-26):** Q1 approved; Q2 approved (read `pubspec.yaml`); Q3 the catalog stays abstract guidance only; Q5 to Q10 approved as listed. Q4 option A: keep `dependencies` as advice.
 
@@ -92,8 +92,8 @@ Do them in order. A step is done only when its criterion is demonstrated.
 
 ## 6. Docs
 
-All applied 2026-11-26 (owner-approved): `guide.md` §6.17, §9.2, §9.4, §9.5, §11, decision log, revision history v0.23; the reading exception in `CLAUDE.md` and `AGENTS.md` §4; the §5.1 tool row in both files; the tool count (17) in `IMPLEMENTATION.md`.
+All applied 2026-11-26 (owner-approved): `guide.md` §6.17, §9.2, §9.4, §9.5, §11, decision log, revision history v0.23; the reading exception in `AGENTS.md` §4; the §5.1 tool row in that file; the tool count (17) in `IMPLEMENTATION.md`.
 
 ## 7. Report when done
 
-Follow `CLAUDE.md` §8: what was built and files changed, commands run with output summary, each criterion in section 4 marked met or not met with evidence, and any deviation needing approval. Then stop and wait.
+Follow `AGENTS.md` §8: what was built and files changed, commands run with output summary, each criterion in section 4 marked met or not met with evidence, and any deviation needing approval. Then stop and wait.

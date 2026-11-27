@@ -1,9 +1,8 @@
 import { identifierSchema, loadSession, phaseError, saveSession } from '../sessionStore.js';
 import { completeSession } from '../sessionCleanup.js';
 import { widgetWarnings } from '../testRunner/widgets.js';
-import { inconclusive } from '../testProtection.js';
 import { testIdentity, snapshotKey } from '../paths.js';
-import { active, currentSnapshot, fileFindings, impactCheck, notAdvanced, rememberWarnings, requireApprovedSnapshots, result, runSuite, targetResult } from './shared.js';
+import { active, currentSnapshot, fileFindings, impactCheck, notAdvanced, rememberWarnings, requireApprovedSnapshots, result, runSuite, suiteFindings } from './shared.js';
 
 export async function verifyRefactor(root: string, raw: unknown) {
   const { identifier } = identifierSchema.parse(raw);
@@ -15,9 +14,7 @@ export async function verifyRefactor(root: string, raw: unknown) {
   const suite = await runSuite(root, session);
   rememberWarnings(session, suite);
   for (const finding of await fileFindings(root, session, 'refactor')) if (!findings.includes(finding)) findings.push(finding);
-  if (session.state.configuration.guarantees === 'full' && targetResult(suite, behavior)?.status !== 'passed') findings.push('The target test did not pass exactly once in the whole-suite run.');
-  if (inconclusive(suite)) findings.push('Whole-suite run was inconclusive; fix the runner and retry.');
-  if (session.state.configuration.guarantees === 'reduced' && suite.exitCode !== 0) findings.push('Generic Refactor requires the whole suite to exit 0.');
+  findings.push(...suiteFindings(session, suite, 'refactor'));
   const impacted = impactCheck(session, behavior, suite, findings);
   if (findings.length || impacted.length) {
     await saveSession(root, identifier, session);

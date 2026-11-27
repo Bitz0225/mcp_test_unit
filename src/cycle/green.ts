@@ -1,6 +1,6 @@
 import { identifierSchema, loadSession, phaseError, saveSession } from '../sessionStore.js';
 import { inconclusive } from '../testProtection.js';
-import { active, changedTestDiff, fileFindings, impactCheck, notAdvanced, rememberWarnings, requireApprovedSnapshots, result, runSuite, runTarget, targetResult } from './shared.js';
+import { active, changedTestDiff, fileFindings, impactCheck, notAdvanced, rememberWarnings, requireApprovedSnapshots, result, runSuite, runTarget, suiteFindings, targetResult } from './shared.js';
 
 export async function verifyGreen(root: string, raw: unknown) {
   const { identifier } = identifierSchema.parse(raw);
@@ -14,9 +14,7 @@ export async function verifyGreen(root: string, raw: unknown) {
   rememberWarnings(session, suite);
   for (const finding of await fileFindings(root, session, 'green')) if (!findings.includes(finding)) findings.push(finding);
   if (targetRun && (inconclusive(targetRun) || targetResult(targetRun, behavior, true)?.status !== 'passed')) findings.push('The target test did not pass exactly once in the target run.');
-  if (targetRun && targetResult(suite, behavior)?.status !== 'passed') findings.push('The target test did not pass exactly once in the whole-suite run.');
-  if (inconclusive(suite)) findings.push('Whole-suite run was inconclusive; fix the runner and retry.');
-  if (session.state.configuration.guarantees === 'reduced' && suite.exitCode !== 0) findings.push('Generic Green requires the whole suite to exit 0.');
+  findings.push(...suiteFindings(session, suite, 'green'));
   const impacted = impactCheck(session, behavior, suite, findings, { filePath: behavior.filePath, name: behavior.test.name });
   if (findings.length || impacted.length) {
     await saveSession(root, identifier, session);

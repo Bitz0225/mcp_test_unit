@@ -12,7 +12,7 @@ import { registerRunTestsTool } from '../src/tools/runTests.ts';
 import { registerSuggestAdditionalTestsTool } from '../src/tools/suggestAdditionalTests.ts';
 import { approves, registeredTool } from './helpers.ts';
 
-test('error responses in a Generic session carry the reduced-guarantees note (CLAUDE.md §5.3)', async () => {
+test('error responses in a Generic session carry the reduced-guarantees note (AGENTS.md §5.3)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mcp-generic-notes-'));
   try {
     const { identifier } = await createSession(root, { title: 'Value', requirements: 'Return one.', targetPath: 'lib/value.cjs' });

@@ -30,14 +30,17 @@ test('a guard test must pass in Red, finishes the cycle, and is listed in the fi
     const bin = join(root, 'bin');
     await mkdir(bin);
     await writeFile(join(bin, 'dart.cjs'), `
-const passed = process.env.GUARD_RESULT !== 'failure';
+const suiteResult = process.argv.includes('-N') ? undefined : process.env.GUARD_SUITE_RESULT;
+const passed = (suiteResult ?? process.env.GUARD_RESULT) !== 'failure';
 const events = [
   { type: 'testStart', test: { id: 1, name: 'threshold uses subtotal', line: 2, url: ${JSON.stringify(url)} } },
   ...(passed ? [] : [{ type: 'error', testID: 1, error: 'Expected: 38500 Actual: 42500', stackTrace: '', isFailure: true }]),
   { type: 'testDone', testID: 1, result: passed ? 'success' : 'failure', skipped: false },
   { type: 'done', success: passed },
 ];
-process.stdout.write(events.map((event) => JSON.stringify(event)).join('\\n') + '\\n');
+const output = suiteResult === 'missing' ? events.filter((event) => event.type === 'done')
+  : suiteResult === 'inconclusive' ? events.filter((event) => event.type !== 'done') : events;
+process.stdout.write(output.map((event) => JSON.stringify(event)).join('\\n') + '\\n');
 process.exitCode = passed ? 0 : 1;
 `);
     await writeFile(join(bin, 'dart'), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/dart.cjs" "$@"\n`);
@@ -70,13 +73,32 @@ process.exitCode = passed ? 0 : 1;
     process.env.GUARD_RESULT = 'success';
     const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.currentPhase, 'green', JSON.stringify(red));
+    // A passing narrowed test cannot hide a failing/missing target or an unfinished whole-suite run.
+    const checkBlockedSuite = async (phase: 'green' | 'refactor') => {
+      const verify = phase === 'green' ? verifyGreen : verifyRefactor;
+      for (const mode of ['failure', 'missing', 'inconclusive']) {
+        process.env.GUARD_SUITE_RESULT = mode;
+        const blocked = view(await verify(root, { identifier }));
+        assert.equal(blocked.advanced, false, `${phase}: ${mode}`);
+        assert.equal(blocked.currentPhase, phase);
+        assert.equal((await loadSession(root, identifier)).state.phase, phase);
+        assert.deepEqual(blocked.findings, [mode === 'inconclusive'
+          ? 'Whole-suite run was inconclusive; fix the runner and retry.'
+          : 'The target test did not pass exactly once in the whole-suite run.']);
+        if (phase === 'green') assert.equal(blocked.targetRun.tests[0].status, 'passed');
+      }
+      delete process.env.GUARD_SUITE_RESULT;
+    };
+    await checkBlockedSuite('green');
     assert.equal(view(await verifyGreen(root, { identifier })).currentPhase, 'refactor');
+    await checkBlockedSuite('refactor');
     const done = view(await verifyRefactor(root, { identifier }));
     assert.equal(done.currentPhase, 'done', JSON.stringify(done));
     assert.deepEqual(done.finalSummary.guardTests, [{ id: 'b1', name: 'threshold uses subtotal', reason: 'Protects R6: the fever threshold uses the subtotal before membership.' }]);
   } finally {
     process.env.PATH = originalPath;
     delete process.env.GUARD_RESULT;
+    delete process.env.GUARD_SUITE_RESULT;
     await rm(root, { recursive: true, force: true });
   }
 });

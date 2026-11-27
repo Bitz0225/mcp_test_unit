@@ -103,6 +103,19 @@ export function targetResult(run: TestRunResult, behavior: Behavior, narrowed = 
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+/** Whole-suite completion and target checks shared by Green and Refactor. */
+export function suiteFindings(session: SessionRecord, suite: TestRunResult, phase: 'green' | 'refactor'): string[] {
+  const findings: string[] = [];
+  if (session.state.configuration.guarantees === 'full' && targetResult(suite, active(session))?.status !== 'passed') {
+    findings.push('The target test did not pass exactly once in the whole-suite run.');
+  }
+  if (inconclusive(suite)) findings.push('Whole-suite run was inconclusive; fix the runner and retry.');
+  if (session.state.configuration.guarantees === 'reduced' && suite.exitCode !== 0) {
+    findings.push(`Generic ${phase === 'green' ? 'Green' : 'Refactor'} requires the whole suite to exit 0.`);
+  }
+  return findings;
+}
+
 export function result<T extends object>(session: SessionRecord, extra: T) {
   return { currentPhase: session.state.phase, nextStep: session.summary.nextStep, ...extra, ...note(session) };
 }

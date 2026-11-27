@@ -53,8 +53,18 @@ test('Generic cycle verifies Red, Green, Refactor, returns the final summary onc
     assert.equal((await loadSession(root, identifier)).snapshots['test/value.test.cjs'], null);
     const red = view(await verifyRed(root, { identifier }));
     assert.equal(red.currentPhase, 'green', JSON.stringify(red));
+    const blockedGreen = view(await verifyGreen(root, { identifier }));
+    assert.equal(blockedGreen.advanced, false);
+    assert.deepEqual(blockedGreen.findings, ['Generic Green requires the whole suite to exit 0.']);
+    assert.equal((await loadSession(root, identifier)).state.phase, 'green');
     await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 1 };\n');
     assert.equal((await verifyGreen(root, { identifier })).currentPhase, 'refactor');
+    await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 0 };\n');
+    const blockedRefactor = view(await verifyRefactor(root, { identifier }));
+    assert.equal(blockedRefactor.advanced, false);
+    assert.deepEqual(blockedRefactor.findings, ['Generic Refactor requires the whole suite to exit 0.']);
+    assert.equal((await loadSession(root, identifier)).state.phase, 'refactor');
+    await writeFile(join(root, 'lib', 'value.cjs'), 'module.exports = { value: 1 };\n');
     const finished = view(await verifyRefactor(root, { identifier }));
     assert.equal(finished.currentPhase, 'done');
     assert.equal(finished.behavior.status, 'done');
